@@ -1,0 +1,58 @@
+schema_version: 2
+app_id: nimi.community.youth-fantasy-engine
+carriers:
+  - managed-web
+  - web
+access_mode: guest-preview
+surface_tone: auto
+public_slug: youth-fantasy-engine
+routing_mode: spa
+app_access:
+  - runtime.consume
+storage_policy:
+  kind: nimi-mediated-default
+remote_access:
+  mode: direct
+locales:
+  en:
+    display_name: Youth Fantasy Engine
+    summary: Long-form fiction workbench linking worldbuilding, characters, outlines, foreshadowing, and chapter drafting with Nimi AI and managed storage.
+  zh:
+    display_name: 青春幻想引擎
+    summary: 把世界观、角色、大纲、伏笔与正文串成一条线的长篇小说创作工作台，支持浏览器草稿体验与 Nimi PC 托管书库及 AI 协助。
+ai_slots:
+  - slot_id: writing
+    capability_contract: text.generate
+    label: Story Writing
+    description: Chapter drafting, continuation, inline completion, creative writing, and character roleplay.
+    required: true
+  - slot_id: review
+    capability_contract: text.generate
+    label: Manuscript Review
+    description: Consistency diagnostics, proofreading, pacing checks, and foreshadowing audits.
+    required: true
+  - slot_id: planning
+    capability_contract: text.generate
+    label: Outline & Utility
+    description: Setting organization, table extraction, book breakdown, naming, and quick planning.
+    required: false
+  - slot_id: embedding
+    capability_contract: text.embed
+    label: Semantic Recall
+    description: Optional semantic embeddings for manuscript and lore retrieval. Falls back to keyword search when unset.
+    required: false
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:nimi
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:5199
+  web:
+    command: pnpm run dev:web
+    local_port: 4680
+metadata:
+  icon: build/icon.png
+  author: Youth Fantasy Engine Contributors
+  homepage_url: https://github.com/tgxy2026/youth-fantasy-engine
+  support_url: https://github.com/tgxy2026/youth-fantasy-engine/issues

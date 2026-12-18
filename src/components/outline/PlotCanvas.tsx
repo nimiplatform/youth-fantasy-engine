@@ -26,6 +26,7 @@ import { Button } from '@/components/common/Button'
 import { usePersistedBool } from '@/lib/settings/uiPrefs'
 import { currentUiZoom } from '@/lib/settings/theme'
 import { dataDigestOf } from '@/lib/creative/plotCandidates'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 
 // 🔴 'beat'（结构节拍）只由「按模板铺节点」本地生成（2.5.0 · A1），**不进 HEADER_TO_TYPE**
@@ -345,6 +346,7 @@ export default function PlotCanvas({ tab }: { tab: TabDef }) {
       const projCtx = (await buildProjectContext({ budget: await writerBudgetFor('plot-canvas') })).text
       // 续接在已有卡片右侧，避免与旧推演重叠；首列从可见区内起排，避免最左一列被裁切
       const baseX = cards.length ? Math.max(...cards.map(c => c.x)) + 360 : CARD_W / 2 + 40
+      let promptedGate = false
       const outcome = await runSequentialWithAbort(chosen, controller.signal, async (ch, i) => {
         setGenerating({ i: i + 1, total: chosen.length })
         const title = `章节：${ch.data['章节号'] || ''} ${ch.data['章节标题'] || ''}`
@@ -386,12 +388,18 @@ export default function PlotCanvas({ tab }: { tab: TabDef }) {
             basedOnId: ch.id, basedOnDigest: dataDigestOf(ch.data),
           }))
         } catch (e) {
+          if (isPromptedNimiGateError(e)) {
+            promptedGate = true
+            controller.abort()
+            return []
+          }
           // 主动中止不算失败，也不弹错误（已生成的部分照常保留）
           if (controller.signal.aborted) return []
           showToast(`第 ${i + 1} 章推演失败：${e instanceof Error ? e.message : String(e)}`, 'error')
           return []
         }
       })
+      if (promptedGate) return
       const newCards = outcome.results.flat()
       if (newCards.length > 0) {
         // 撤销快照取「追加前一刻」的画布：生成期间作者若拖过卡，撤销也只回退这次生成。
@@ -406,7 +414,7 @@ export default function PlotCanvas({ tab }: { tab: TabDef }) {
         showToast(`已为 ${chosen.length} 章生成推演卡片`, 'success')
       }
     } catch (e) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && !isPromptedNimiGateError(e)) {
         showToast(`生成推演失败：${e instanceof Error ? e.message : String(e)}`, 'error')
       }
     } finally {

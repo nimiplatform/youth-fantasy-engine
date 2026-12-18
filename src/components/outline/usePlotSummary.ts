@@ -16,6 +16,7 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { showToast } from '@/components/dialogs/dialogs'
 import { isCancelled } from '@/lib/ai'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import * as store from '@/lib/tavern/store'
 import { splitCast } from '@/lib/tavern/engine'
 import { getTavernSettings, type TavernSettings } from '@/lib/tavern/settings'
@@ -118,6 +119,7 @@ export function usePlotSummary({ setSession }: PlotSummaryArgs) {
         degraded.length ? 'info' : 'success',
       )
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       // 总结失败 / 被中止**都保留旧档案**：绝不写入半截结果（与自由模式同一原则）
       // 🔴 与 useFreeRoundEnd 同一判据（真源 lib/ai.ts 的 isCancelled）：
       //    message 正则会把含「取消」的真失败误判成「已中止」。

@@ -25,6 +25,7 @@
  */
 import { useCallback, useSyncExternalStore } from 'react'
 import { uid } from '@/lib/app/id'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 export type AiTaskStatus = 'running' | 'done' | 'failed' | 'aborted'
 
@@ -255,6 +256,7 @@ export function startTask<TResult = unknown, TProgress = unknown>(def: StartTask
     let status: Exclude<AiTaskStatus, 'running'> = 'done'
     let result: TResult | null = null
     let error = ''
+    let promptedGate = false
     try {
       result = await def.run(ctx)
       // 编排器可能"优雅"返回 null / 正常 resolve，但信号已中止 —— 一律如实记为已中止
@@ -263,7 +265,9 @@ export function startTask<TResult = unknown, TProgress = unknown>(def: StartTask
         result = null
       }
     } catch (e) {
-      if (ctl.signal.aborted || (!!e && typeof e === 'object' && (e as { name?: string }).name === 'AbortError')) {
+      if (isPromptedNimiGateError(e)) {
+        promptedGate = true
+      } else if (ctl.signal.aborted || (!!e && typeof e === 'object' && (e as { name?: string }).name === 'AbortError')) {
         status = 'aborted'
       } else {
         status = 'failed'
@@ -273,6 +277,11 @@ export function startTask<TResult = unknown, TProgress = unknown>(def: StartTask
       ctls.delete(id)
       // 🔴 换书/退出项目之后才跑到的收尾：只回收控制器，**不改状态、不提示**。
       if (epochAtStart !== epoch) return
+      if (promptedGate) {
+        // Nimi 中心已带上下文唤起，静默撤回未启动的任务且不弹冗余红错。
+        set({ tasks: snap.tasks.filter(t => t.id !== id) })
+        return
+      }
       patchTask(id, {
         status,
         result,

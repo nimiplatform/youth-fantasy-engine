@@ -31,6 +31,7 @@ import * as store from '@/lib/tavern/store'
 import { runFreeTurn, runFreeAssist, applyPostRulesForPreview, varsEnabledKeys } from '@/lib/tavern/engine'
 import { suggestTavernChoices } from '@/lib/tavern/choices'
 import { isCancelled } from '@/lib/ai'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import { refreshSessionVars } from '@/lib/tavern/varsRefresh'
 import { primaryAiCharId } from '@/lib/tavern/primaryChar'
 import { DEFAULT_TAVERN_SETTINGS, type TavernSettings } from '@/lib/tavern/settings'
@@ -271,6 +272,7 @@ export function useFreeTurn({
       // 回滚：这句话**没送出去**（生成阶段就失败 / 停止），把它还回输入框，别让作者白打一遍
       setSession(session)
       setInput(text)
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       // 🔴 代次令牌（2026-09-20 六维审计 P1-5）：切会话后旧请求的收尾**不能**动新会话的状态。
@@ -420,6 +422,10 @@ export function useFreeTurn({
       setInput(res.text)                          // 最终以完整结果为准（已在 engine 里去空行）
     } catch (e) {
       if (abortRef.current !== ctrl) return
+      if (isPromptedNimiGateError(e)) {
+        if (mode === 'polish') setInput(original)
+        return
+      }
       if (isCancelled(e)) setInput(applyPostRulesForPreview(buf, tavernSettings ?? DEFAULT_TAVERN_SETTINGS)) // 取消：保留已生成部分（同口径后处理）
       else {
         showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')

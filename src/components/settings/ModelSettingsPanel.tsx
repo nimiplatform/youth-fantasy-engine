@@ -9,6 +9,8 @@ import AIPromptSettings from '@/components/settings/AIPromptSettings'
 import NetworkProxyPanel from '@/components/settings/NetworkProxyPanel'
 import AIUsagePanel from '@/components/settings/AIUsagePanel'
 import SamplingGuardNotice from '@/components/settings/SamplingGuardNotice'
+import NimiAISlotsPanel from '@/components/nimi/NimiAISlotsPanel'
+import { isNimiMode } from '@/lib/nimi/mode'
 
 /**
  * 「模型设置」页签（2026-09-19 新增，老大要求）。
@@ -27,50 +29,76 @@ export default function ModelSettingsPanel() {
   // 顶部采样守护确认落盘后，也要通知下方 AIConfigPanel 同步重读 providers，防止旧状态覆写
   const [providersVer, setProvidersVer] = useState(0)
 
+  const nimiMode = isNimiMode()
+
   return (
     <div className="w-full page-enter">
       <header className={`${PAGE_HEADER_STICKY_CLASS} mb-5`} data-guide="settings-header">
         <div className="flex items-center gap-2">
           <h1 className={PAGE_TITLE_CLASS}>模型设置</h1>
           <HelpPopover title="模型设置怎么用" width="24rem" size={14}>
-            <p>先在「运行模式」选择调用方式。API 模式使用配置的模型。MCP 模式供外部客户端访问已授权的作品资料。Windows x64 桌面版可显示 ACP 模式，组件能否连接以 ACP 设置区的状态为准。便携版提供 API 和 MCP，网页版使用联网 API 模型。API / MCP / ACP 每次只生效一种。</p>
-            <p className="mt-2">第 4 个页签「WCP 模式」是离线接力：不需要 API Key，把设定、角色与前文打包给 Gemini / Claude 网页版，再把回复粘回来。它不占上面三种模式的运行状态，可随时并存使用。</p>
-            <p className="mt-2">API 模式下可设置模型、用途路由、语义检索与联网检索。正文写作 AI 额度控制单次带入的项目资料量。AI 提示词可按页面列出的功能编辑或还原。</p>
-            <p className="mt-2">AI 消耗统计查看本机账本。网络代理按需设置。酒馆的额度与扮演协议在「酒馆模式 → 控制面板」设置。</p>
+            {nimiMode ? (
+              <>
+                <p>在 Nimi 形态下，AI 模型与本地/云端路由均由 Nimi 中心统一托管，应用内不保存第三方 API Key。</p>
+                <p className="mt-2">点击任意槽位胶囊即可切换「正文创作」「稿件审校」「大纲与整理」「语义召回」所用模型；下方仍保留正文写作额度、消耗统计与内置提示词自定义。</p>
+              </>
+            ) : (
+              <>
+                <p>先在「运行模式」选择调用方式。API 模式使用配置的模型。MCP 模式供外部客户端访问已授权的作品资料。Windows x64 桌面版可显示 ACP 模式，组件能否连接以 ACP 设置区的状态为准。便携版提供 API 和 MCP，网页版使用联网 API 模型。API / MCP / ACP 每次只生效一种。</p>
+                <p className="mt-2">第 4 个页签「WCP 模式」是离线接力：不需要 API Key，把设定、角色与前文打包给 Gemini / Claude 网页版，再把回复粘回来。它不占上面三种模式的运行状态，可随时并存使用。</p>
+                <p className="mt-2">API 模式下可设置模型、用途路由、语义检索与联网检索。正文写作 AI 额度控制单次带入的项目资料量。AI 提示词可按页面列出的功能编辑或还原。</p>
+                <p className="mt-2">AI 消耗统计查看本机账本。网络代理按需设置。酒馆的额度与扮演协议在「酒馆模式 → 控制面板」设置。</p>
+              </>
+            )}
           </HelpPopover>
         </div>
-        <p className={PAGE_DESCRIPTION_CLASS}>模型配置 · WCP 网页接力 · 消耗统计 · 网络代理 · 额度与提示词</p>
+        <p className={PAGE_DESCRIPTION_CLASS}>
+          {nimiMode ? 'Nimi AI 槽位 · 消耗统计 · 正文额度与提示词' : '模型配置 · WCP 网页接力 · 消耗统计 · 网络代理 · 额度与提示词'}
+        </p>
       </header>
 
       <div className="space-y-4">
-        {/* 3.8.0 · M1-A：刚被端点拒绝过采样参数时，在最上方给出「一键写入配置」的确认入口 */}
-        <SamplingGuardNotice onChanged={() => { setProvidersVer(v => v + 1); setCfgVer(v => v + 1) }} />
+        {nimiMode ? (
+          <>
+            <div data-guide="settings-models" className="space-y-4">
+              <NimiAISlotsPanel />
+            </div>
+            <AIUsagePanel />
+            <AIWriterBudgetPanel refreshKey={cfgVer} />
+            <AIPromptSettings refreshKey={cfgVer} />
+          </>
+        ) : (
+          <>
+            {/* 3.8.0 · M1-A：刚被端点拒绝过采样参数时，在最上方给出「一键写入配置」的确认入口 */}
+            <SamplingGuardNotice onChanged={() => { setProvidersVer(v => v + 1); setCfgVer(v => v + 1) }} />
 
-        {/* 模型配置（全局）：决定下面几块跟着谁走，所以放最上面 */}
-        <div data-guide="settings-models" className="space-y-4">
-          <AIConfigPanel refreshSignal={providersVer} onChange={() => setCfgVer(v => v + 1)} />
-        </div>
+            {/* 模型配置（全局）：决定下面几块跟着谁走，所以放最上面 */}
+            <div data-guide="settings-models" className="space-y-4">
+              <AIConfigPanel refreshSignal={providersVer} onChange={() => setCfgVer(v => v + 1)} />
+            </div>
 
-        {/* 3.7.0 · W7：语音转写（独立 BYOK 配置，不参与聊天模型列表） */}
-        <TranscribeSettings />
+            {/* 3.7.0 · W7：语音转写（独立 BYOK 配置，不参与聊天模型列表） */}
+            <TranscribeSettings />
 
-        {/* 3.0 · W1-4：AI 消耗统计（本机账本汇总；切页签会重新挂载并重取数）——
-            紧跟模型配置：它回答的正是「这个模型这段时间用了多少、被拒了几次」。 */}
-        <AIUsagePanel />
+            {/* 3.0 · W1-4：AI 消耗统计（本机账本汇总；切页签会重新挂载并重取数）——
+                紧跟模型配置：它回答的正是「这个模型这段时间用了多少、被拒了几次」。 */}
+            <AIUsagePanel />
 
-        {/* 网络代理（2026-09-28 · 社区需求）：内网网关 / 自建中转等统一出口环境按需开启；
-            默认关闭跟随系统，配置仅存本机。合规口径见组件头注释 —— 文案不得写「绕过限制」。 */}
-        <NetworkProxyPanel />
+            {/* 网络代理（2026-09-28 · 社区需求）：内网网关 / 自建中转等统一出口环境按需开启；
+                默认关闭跟随系统，配置仅存本机。合规口径见组件头注释 —— 文案不得写「绕过限制」。 */}
+            <NetworkProxyPanel />
 
-        {/* 正文写作链路的额度总闸门：跟着模型走，紧贴模型配置便于一起调。
-            ⚠️ 与酒馆模式的额度互不冲突（酒馆那两个数在「酒馆模式 → 控制面板」）。 */}
-        <AIWriterBudgetPanel refreshKey={cfgVer} />
+            {/* 正文写作链路的额度总闸门：跟着模型走，紧贴模型配置便于一起调。
+                ⚠️ 与酒馆模式的额度互不冲突（酒馆那两个数在「酒馆模式 → 控制面板」）。 */}
+            <AIWriterBudgetPanel refreshKey={cfgVer} />
 
-        {/* 联网检索（全局）：起草 / 补完全走它 */}
-        <SearchSettingsPanel />
+            {/* 联网检索（全局）：起草 / 补完全走它 */}
+            <SearchSettingsPanel />
 
-        {/* AI 提示词：各功能内置提示词的前台设置 */}
-        <AIPromptSettings refreshKey={cfgVer} />
+            {/* AI 提示词：各功能内置提示词的前台设置 */}
+            <AIPromptSettings refreshKey={cfgVer} />
+          </>
+        )}
       </div>
     </div>
   )

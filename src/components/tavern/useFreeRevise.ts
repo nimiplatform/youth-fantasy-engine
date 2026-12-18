@@ -17,6 +17,7 @@ import { showToast } from '@/components/dialogs/dialogs'
 import * as store from '@/lib/tavern/store'
 import { proposeCardRevisions, type CardRevision } from '@/lib/tavern/revise'
 import type { FreeCharacter, FreeSession, TavernMessage } from '@/lib/tavern/types'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 /** 入参一律来自 `useTavernFreeModel` 的同一次渲染作用域 */
 type FreeReviseDeps = {
@@ -70,6 +71,7 @@ export function useFreeRevise({ session, loadSessionContext, summaryProviderId }
         : `这段对话没有需要改的设定（共查了 ${cards.length} 张卡）`,
         'info')
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       const msg = e instanceof Error ? e.message : String(e)
       setReviseError(msg)
       showToast(`检查失败：${msg}`, 'error')

@@ -6,6 +6,7 @@ import { aiAnalyzeFeedback, type FeedbackEntry } from '@/lib/ai/aiTasks'
 import { toFeedbackEntries } from '@/lib/app/viewSelectors'
 import { ToolModal } from '@/components/editor/EditorModals'
 import { Button } from '@/components/common/Button'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 interface Props {
   /** 读者反馈表当前所有行（含未保存草稿） */
@@ -38,6 +39,7 @@ export default function FeedbackAIPanel({ rows, onClose }: Props) {
       const r = await aiAnalyzeFeedback(entries)
       if (mounted.current) setResult(r)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       if (mounted.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
       if (mounted.current) setLoading(false)

@@ -24,6 +24,7 @@ import { suggestTavernChoices } from '@/lib/tavern/choices'
 import { MEMORY_SOFT_LIMIT, type TavernSession, type TavernDirectorNote } from '@/lib/tavern/types'
 import type { PostApplied } from '@/lib/tavern/postRules'
 import type { splitCast } from '@/lib/tavern/engine'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 // ⚠️ 对话区的 JSX 是从原文件**逐行搬**过来的，缩进保留原样（12 空格），别重排。
 
@@ -97,7 +98,7 @@ export function PlotChat({
       setChoices(list)
       if (list.length === 0) showToast('暂未生成有效建议，请再试一次或直接输入', 'info')
     } catch (e) {
-      if (choicesAbortRef.current === ac && !ac.signal.aborted) {
+      if (choicesAbortRef.current === ac && !ac.signal.aborted && !isPromptedNimiGateError(e)) {
         showToast(`生成方向建议失败：${e instanceof Error ? e.message : String(e)}`, 'error')
       }
     } finally {

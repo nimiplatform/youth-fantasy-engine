@@ -20,6 +20,7 @@ import { AI_DISABLED_HINT } from '@/lib/ai/aiScope'
 import { aiSuggestNames } from '@/lib/ai/aiTasks'
 import { buildProjectContext } from '@/lib/ai/aiContext'
 import { Button } from '@/components/common/Button'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 
 const NAME_TYPES: NameType[] = ['人名', '门派', '功法', '地名', '法宝', '技能', '组织', '怪物']
@@ -101,7 +102,10 @@ export default function InspireTools() {
         onToken: (d) => setStreamText(prev => prev + d),
       })
       setAiNames(out)
-    } catch (e) { setAiNameErr(e instanceof Error ? e.message : String(e)) }
+    } catch (e) {
+      if (isPromptedNimiGateError(e)) return
+      setAiNameErr(e instanceof Error ? e.message : String(e))
+    }
     finally { setAiNameLoading(false) }
   }
 

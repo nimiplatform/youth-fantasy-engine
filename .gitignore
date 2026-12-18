@@ -1,5 +1,6 @@
 # 依赖与构建产物
 node_modules/
+.vite/
 dist/
 dist-web/
 dist.oldbak*/
@@ -16,6 +17,7 @@ release/
 #   （否则换机 clone 会丢安装图标、以及安装器的安装目录自愈逻辑）
 build/*
 !build/icon.ico
+!build/icon.png
 !build/installer.nsh
 
 # 图标设计草稿（AI 生成候选图，定稿应用后清理）

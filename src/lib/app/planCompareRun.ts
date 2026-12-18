@@ -88,6 +88,7 @@ export interface PlanCompareRunResult {
   /** 落档份数（0 ＝ 没有"未体现/不同"，或者落档失败） */
   saved: number
   error?: string
+  prompted?: boolean
 }
 
 /**
@@ -102,7 +103,12 @@ export async function runPlanCompareForChapter(input: PlanCompareRunInput): Prom
     ...(input.acpText ? { acpText: input.acpText } : {}),
   })
   if (outcome.state !== 'completed' || !outcome.review) {
-    return { state: outcome.state === 'invalid' ? 'invalid' : 'failed', saved: 0, ...(outcome.error ? { error: outcome.error } : {}) }
+    return {
+      state: outcome.state === 'invalid' ? 'invalid' : 'failed',
+      saved: 0,
+      ...(outcome.error ? { error: outcome.error } : {}),
+      ...(outcome.prompted ? { prompted: true } : {}),
+    }
   }
   const review = outcome.review
   const findings = planFindingsFromReview(review)

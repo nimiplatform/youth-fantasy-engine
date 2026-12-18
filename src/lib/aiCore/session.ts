@@ -18,6 +18,9 @@ import { isLocalModelBlocked, WEB_LOCAL_MODEL_NOTICE } from '@/lib/aiCore/localM
 import { uid } from '@/lib/app/id'
 import { ops } from '@/lib/db/core'
 import { storageWriteContext } from '@/lib/storage/writeOwner'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { subscribeNimiRuntime } from '@/lib/nimi/runtime'
+import { getNimiAiReadyInfo, makeNimiSlotProvider } from '@/lib/nimi/aiBridge'
 
 // ---- 设置持久化（走 db.meta，全局共享）----
 //
@@ -219,12 +222,14 @@ function resolveActive(list: AIProvider[], activeId: string | null): AIProvider 
 
 /** 取当前生效的模型配置；未配置或配置不全时返回 null（调用方自行决定是否降级） */
 export async function getActiveProvider(): Promise<AIProvider | null> {
+  if (isNimiMode()) return makeNimiSlotProvider('writing')
   const [list, activeId] = await Promise.all([loadProviders(), loadActiveId()])
   return resolveActive(list, activeId)
 }
 
 /** 取当前模型；没有就抛出统一的中文提示（供必须依赖 AI 的功能使用） */
 export async function requireActiveProvider(): Promise<AIProvider> {
+  if (isNimiMode()) return makeNimiSlotProvider('writing')
   const cfg = await getActiveProvider()
   if (cfg) return cfg
   // 配了、但全是被本形态禁掉的（网页版里的本机模型）⇒ 别报「还没配」，那是误导
@@ -233,8 +238,19 @@ export async function requireActiveProvider(): Promise<AIProvider> {
   throw new Error('尚未配置可用的模型，请先到「模型设置 → 模型配置」添加并设为当前。')
 }
 
+let nimiReadySubscribed = false
+
+function syncNimiReadySnapshot(): AIReadyInfo {
+  const next = getNimiAiReadyInfo('writing')
+  if (next.ready !== readyInfo.ready || next.label !== readyInfo.label) {
+    readyInfo = { ready: next.ready, label: next.label }
+  }
+  return readyInfo
+}
+
 /** 同步读取当前快照（useSyncExternalStore 用，返回引用稳定的对象） */
 export function aiReadySnapshot(): AIReadyInfo {
+  if (isNimiMode()) return syncNimiReadySnapshot()
   return readyInfo
 }
 
@@ -242,11 +258,16 @@ export function aiReadySnapshot(): AIReadyInfo {
 async function refreshAIReady(): Promise<AIReadyInfo> {
   readyLoaded = true
   let next: AIReadyInfo = AI_NOT_READY
-  try {
-    const cfg = await getActiveProvider()
-    if (cfg) next = { ready: true, label: `${cfg.name || typeLabel(cfg)} · ${cfg.model}` }
-  } catch {
-    next = AI_NOT_READY
+  if (isNimiMode()) {
+    const info = getNimiAiReadyInfo('writing')
+    next = { ready: info.ready, label: info.label }
+  } else {
+    try {
+      const cfg = await getActiveProvider()
+      if (cfg) next = { ready: true, label: `${cfg.name || typeLabel(cfg)} · ${cfg.model}` }
+    } catch {
+      next = AI_NOT_READY
+    }
   }
   if (next.ready !== readyInfo.ready || next.label !== readyInfo.label) {
     readyInfo = next
@@ -260,6 +281,13 @@ async function refreshAIReady(): Promise<AIReadyInfo> {
 /** 订阅就绪状态变化；首次订阅时惰性加载一次配置 */
 export function subscribeAIReady(fn: () => void): () => void {
   readyListeners.add(fn)
+  if (!nimiReadySubscribed) {
+    nimiReadySubscribed = true
+    subscribeNimiRuntime(() => {
+      if (!isNimiMode()) return
+      void refreshAIReady()
+    })
+  }
   if (!readyLoaded) void refreshAIReady()
   return () => { readyListeners.delete(fn) }
 }

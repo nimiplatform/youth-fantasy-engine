@@ -33,6 +33,7 @@ import TavernCastDirector from '@/components/tavern/TavernCastDirector'
 import PromptModal from '@/components/dialogs/PromptModal'
 import { Modal } from '@/components/dialogs/Modal'
 import TavernEchoHints from '@/components/tavern/TavernEchoHints'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import TavernExportDialog from '@/components/tavern/TavernExportDialog'
 import TavernUsageDialog from '@/components/tavern/TavernUsageDialog'
 import * as store from '@/lib/tavern/store'
@@ -256,6 +257,7 @@ export default function TavernPlot() {
     } catch (e) {
       if (abortRef.current !== ac) return   // 已切走：这不是「失败」，别弹错误提示
       if (!preset) setInput(cur => (cur.trim() ? cur : text))
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       if (abortRef.current === ac) {
@@ -420,7 +422,7 @@ export default function TavernPlot() {
       setStreamText('')
       if (!res.reply && !res.cancelled) showToast('这次没生成出内容，原来那条已保留', 'info')
     } catch (e) {
-      if (abortRef.current !== ac) return
+      if (abortRef.current !== ac || isPromptedNimiGateError(e)) return
       showToast(`重说失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       if (abortRef.current === ac) {
@@ -465,6 +467,7 @@ export default function TavernPlot() {
       await refreshList()
       showToast(`报告已生成：${report.findings.length} 条问题`)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成报告失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setBusyReport(false)

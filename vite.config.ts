@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { nimiAppVitePlugin } from '@nimiplatform/app-tools/vite'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 // 版本取自 package.json，避免标题/版本号写死导致升级后不一致
@@ -82,40 +83,15 @@ function injectHelpBuildMeta(helpBuild: string): Plugin {
   }
 }
 
-/**
- * dev 下把 `127.0.0.1:5199` **归一化**到 `localhost:5199`。
- *
- * 【为什么需要它】浏览器只看「协议 + 主机名 + 端口」这三个字符串来判断是否同一个网站，
- * **不会**推断「localhost 和 127.0.0.1 是同一台机器」。于是同一个 server、同一个端口，
- * 却是两个 origin，而同源策略给每个 origin **各存一份 IndexedDB / localStorage**：
- * 在 127.0.0.1 注入的测试数据，回 localhost 预览时一份都看不到（实测代价）。
- * 这里把 127.0.0.1 的文档请求 302 到 localhost，从此只存在一个 origin、一份库。
- *
- * ⚠️ 只在 dev 生效（`configureServer`）；构建产物与 Electron 桌面版完全不受影响。
- * ⚠️ `configureServer` 里**直接** `use` 的是**前置**中间件（返回一个函数才是后置）——
- *    必须在 Vite 内部中间件之前拦下请求，否则 HTML 已经发出去了，重定向无从谈起。
- * ⚠️ 局域网 IP（手机调试）不受影响：只匹配 `127.0.0.1`。
- */
-function normalizeDevHost(): Plugin {
+export default defineConfig(({ mode }) => {
+  const isWebRelease = mode === 'web-release'
   return {
-    name: 'normalize-dev-host',
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const host = String(req.headers.host || '')
-        if (/^127\.0\.0\.1(:\d+)?$/.test(host)) {
-          const port = host.includes(':') ? host.split(':')[1] : '5199'
-          res.writeHead(302, { Location: `http://localhost:${port}${req.url || '/'}` })
-          res.end()
-          return
-        }
-        next()
-      })
-    },
-  }
-}
-
-export default defineConfig(() => ({
-  plugins: [react(), injectAppVersion(appVersion, helpBuild, buildTime, buildId), injectHelpBuildMeta(helpBuild), normalizeDevHost()],
+  plugins: [
+    nimiAppVitePlugin(),
+    react(),
+    injectAppVersion(appVersion, helpBuild, buildTime, buildId),
+    injectHelpBuildMeta(helpBuild),
+  ],
   // 相对路径：桌面（Electron）版通过 file:// 加载 dist/index.html，绝对路径会解析到磁盘根目录
   // （对 dev server 无影响）
   // 路径别名 `@` → `src/`（2026-10-10 · 目录结构优化 G0）。
@@ -129,7 +105,7 @@ export default defineConfig(() => ({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  base: './',
+  ...(isWebRelease ? {} : { base: './' }),
   // Evidence folders contain copied build HTML; they are not application entries.
   // Fixtures can supply their own explicit entries when starting an isolated server.
   optimizeDeps: { entries: ['index.html'] },
@@ -151,7 +127,7 @@ export default defineConfig(() => ({
     // 交付物/产物目录不参与源码热更新监视：封装桌面版时 release/ 会凭空多出数千个
     // Chromium 解压文件，若不忽略会冲垮文件监视器（EBADF）导致 dev 服务器崩溃
     watch: {
-      ignored: ['**/node_modules/**', '**/dist/**', '**/release/**', '**/.workbuddy/**']
+      ignored: ['**/node_modules/**', '**/dist/**', '**/dist-web/**', '**/release/**', '**/.nimi/local/**', '**/.workbuddy/**']
     }
   },
   build: {
@@ -165,6 +141,7 @@ export default defineConfig(() => ({
           groups: [
             { name: 'react-vendor', test: /[\\/]node_modules[\\/](?:react|react-dom)[\\/]/, priority: 100 },
             { name: 'cm6-editor', test: /[\\/]node_modules[\\/](?:@codemirror|@lezer)[\\/]/, priority: 95 },
+            { name: 'nimi-vendor', test: /[\\/]node_modules[\\/]@nimiplatform[\\/]/, priority: 92 },
             { name: 'vendor-libs', test: /[\\/]node_modules[\\/](?:lucide-react|idb)[\\/]/, priority: 90 },
             { name: 'schema-tabs', test: /[\\/]src[\\/]lib[\\/]schemaTabs[\\/]/, priority: 80 },
             { name: 'sync-core', test: /[\\/]src[\\/]lib[\\/]sync[\\/]/, priority: 70 },
@@ -191,10 +168,12 @@ export default defineConfig(() => ({
             //   `stream.ts` 只在真要连流时 `import()`，游标差分（`updates.ts`）随角标一起加载；
             //   放进主包会把事件解析与重连状态机塞进首屏（主包 ≤695 kB 的硬约束）。
             { name: 'community-notify', test: /[\\/]src[\\/]lib[\\/]community[\\/](?:stream|updates)/, priority: 35 },
+            { name: 'nimi-integration', test: /[\\/]src[\\/](?:lib|components)[\\/]nimi[\\/]/, priority: 46 },
             { name: 'ai-core', test: /[\\/]src[\\/]lib[\\/]ai[\\/]/, priority: 40 },
           ],
         },
       },
     },
   },
-}))
+  }
+})

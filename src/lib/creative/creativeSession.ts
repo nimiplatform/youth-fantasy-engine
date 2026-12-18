@@ -27,6 +27,7 @@ import {
   type CreativeResume,
 } from '@/lib/ai/aiWorkflow'
 import * as db from '@/lib/db'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import {
   classifyResumeState,
   describeResumeEvidence,
@@ -638,6 +639,10 @@ export async function startCreativeRun(opts: { fromScratch?: boolean; forceCheck
     }
     await settleCreativeLedger(ledger, res)
   } catch (e) {
+    if (isPromptedNimiGateError(e)) {
+      await settleCreativeLedger(ledger, null)
+      return
+    }
     const msg = e instanceof Error ? e.message : String(e)
     if (/放弃/.test(msg)) notice('已放弃本次创作（未写入任何数据）', 'info')
     else notice('创作失败：' + msg, 'error')

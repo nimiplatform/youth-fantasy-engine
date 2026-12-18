@@ -56,6 +56,8 @@ import { autoIndexFreeSession } from '@/lib/tavern/recall'
 import { varsEnabledKeys } from '@/lib/tavern/engine'
 import type { PostApplied } from '@/lib/tavern/postRules'
 import { advanceDaily, shouldAdvanceDaily } from '@/lib/tavern/daily'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { getNimiRuntimeSnapshot } from '@/lib/nimi/runtime'
 import { uid } from '@/lib/app/id'
 import { acquireSummaryLock, assertSummaryLock, releaseSummaryLock } from '@/lib/tavern/memory'
 import {
@@ -252,6 +254,7 @@ export function useTavernFreeModel() {
    * 静默执行：失败不打扰（下次打开还会再试），也不阻塞对话。
    */
   const advanceIfNeeded = useCallback(async (card: FreeCharacter, cur?: DailyState | null) => {
+    if (isNimiMode() && getNimiRuntimeSnapshot().connectionMode !== 'connected') return
     const d = cur ?? (await store.getDaily(card.id).catch(() => null))
     if (!shouldAdvanceDaily(d, Date.now(), lim.dailyAdvanceMs)) return
     const lockToken = acquireSummaryLock(Date.now(), lim.lockTtlMs)

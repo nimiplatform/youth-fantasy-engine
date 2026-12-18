@@ -27,6 +27,7 @@ import { acpStructuredText } from '@/lib/agentHost/acpStructured'
 import { confirmDialog, showToast } from '@/components/dialogs/dialogs'
 import type { ScanCandidate } from '@/components/world/CharacterBioPanels'
 import { summarizeCardData, tierLabelOf } from '@/lib/settings/charBioText'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 type Args = {
   selectedCard: CardRecord | null
@@ -165,6 +166,7 @@ export function useCharacterBioNodes({
         { signal: ctrl.signal, ...(acpText ? { acpText } : {}) },
       )
       owner.assertCurrent()
+      if (res.prompted) return
       if (res.outcome === 'cancelled') { showToast('已取消抽取', 'info'); return }
       if (res.outcome !== 'completed') { showToast(res.error || '抽取失败，请重试', 'error'); return }
 
@@ -182,6 +184,7 @@ export function useCharacterBioNodes({
       setScanMaxChapterNo(toNo)
       setScanPicked(new Set(candidates.filter(c => !c.duplicate).map(c => c.key)))
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(e instanceof Error ? e.message : '抽取失败', 'error')
     } finally {
       setScanning(false)
@@ -250,6 +253,7 @@ export function useCharacterBioNodes({
         { signal: ctrl.signal, ...(acpText ? { acpText } : {}) },
       )
       owner.assertCurrent()
+      if (res.prompted) return
       if (res.outcome === 'cancelled') { showToast('已取消生成', 'info'); return }
       if (res.outcome !== 'completed' || !res.text) {
         showToast(res.error || '未能生成有效小传内容，请重试', 'error')
@@ -257,6 +261,7 @@ export function useCharacterBioNodes({
       }
       setComposePreview({ mode, text: res.text })
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(e instanceof Error ? e.message : '生成小传失败', 'error')
     } finally {
       setComposing(false)

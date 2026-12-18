@@ -15,6 +15,8 @@ import { registerChangeWatch } from '@/lib/revision/changeWatch'
 import { installCommunityBadge } from '@/lib/community/badgeStore'
 // 3.9.4 · 表格长文本「悬停看全文」改用主题化浮层（原生 title 是浏览器白框，跟不了主题）
 import { installHoverDetail } from '@/lib/ui/hoverDetail'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { startNimiGuestLifecycle } from '@/lib/nimi/guestLifecycle'
 
 initializeAppearance()
 
@@ -41,10 +43,14 @@ installWebTabGuard()
 
 // 网页版窄屏提示（WEB-11）：界面按桌面布局，手机上基本不可用，这里给一句告知但不阻止访问。
 installMobileHint()
-installAuthNavigation()
-
-// 3.9.1 · 投稿广场提醒（只在登录且社区可用时真的发请求；游客/便携版零请求）
-installCommunityBadge()
+if (isNimiMode()) {
+  // 宿主生命周期在根入口装配一次，严禁随 App 分支重挂载销毁 activeManaged 导致未落盘作品丢失。
+  startNimiGuestLifecycle()
+} else {
+  installAuthNavigation()
+  // 3.9.1 · 投稿广场提醒（只在登录且社区可用时真的发请求；游客/便携版零请求）
+  installCommunityBadge()
+}
 
 // 3.9.4 · 长文本悬停详情（表格 / 图鉴单元格）：全局单例 + 事件委托，零逐格成本
 installHoverDetail()

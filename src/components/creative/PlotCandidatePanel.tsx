@@ -85,7 +85,7 @@ export default function PlotCandidatePanel({ onClose }: { onClose: () => void })
     try {
       const hadBefore = mine.length > 0
       const r = await generatePlotCandidates(pid, cardId)
-      if (!r.ok) { setErr(r.error ?? '生成失败'); return }
+      if (!r.ok) { if (!r.prompted) setErr(r.error ?? '生成失败'); return }
       // 3.6.2 · W5 打点：已有候选时再点 = 重生成；否则按条数记“展示过”
       recordAiMetric('candidate', hadBefore ? 'regenerated' : 'shown')
       for (let i = 1; i < r.created; i++) recordAiMetric('candidate', 'shown')

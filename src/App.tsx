@@ -62,6 +62,8 @@ import { hydrateCapabilityCacheFromStore } from '@/lib/ai/capabilityProfile'
 import { downloadBlob } from '@/lib/storage/zip'
 import workbenchBg from '@/assets/workbench-bg.png'
 import { usePersistedBool, readBoolPref, readStringPref } from '@/lib/settings/uiPrefs'
+import NimiHostLayer from '@/components/nimi/NimiHostLayer'
+import { isNimiMode } from '@/lib/nimi/mode'
 
 // 3.5.6：后台任务独立页签（工作面板组，模型设置与使用指南之间）与全局检索面板保留在根入口
 const TaskCenterPanel = lazyPage(() => import('@/components/app/TaskCenterPanel'), '后台任务')
@@ -74,8 +76,6 @@ const DataDock = lazy(() => import('@/components/app/DataDock'))
 const AssistantDock = lazy(() => import('@/components/help/AssistantDock'))
 const JieWenJiSprite = lazy(() => import('@/components/jiewenji/JieWenJiSprite'))
 const GuideOverlay = lazy(() => import('@/components/help/GuideOverlay'))
-
-
 
 export default function App() {
   useEffect(observeWorkspaceLifecycle, [])
@@ -331,6 +331,7 @@ export default function App() {
       //       所以弹窗里**不给下载按钮**（`selfInstall={!PORTABLE}` 由 UpdateDialog 处理）。
       // 网页版仍跳过：刷新即最新，另有 WebUpdateBanner 负责"线上换版了"的提示。
       if (!WEB) void (async () => {
+        if (isNimiMode()) return
         try {
           await new Promise(r => setTimeout(r, 3000))
           if (!isAutoCheckOn()) return
@@ -627,12 +628,19 @@ export default function App() {
   const { communityOpen, setCommunityOpen, spriteEnabled, selfGuideReady } = useAppWindowEvents({
     visCtx, activeTab, navRequest: navGate.request, navigate, setSearchOpen,
   })
-  const communityOverlay = communityOpen ? (
+  const onNimiLibraryChanged = useCallback(() => {
+    setRefreshKey(k => k + 1)
+    void db.getAllProjects().then(ps => { if (ps.length > 0) setNeedWelcome(false) }).catch(() => undefined)
+  }, [])
+  const onNimiSessionCleared = useCallback(() => {
+    db.setCurrentProject(''); setProjectId(null); setProjectName(''); setActiveTab('dashboard'); setRefreshKey(k => k + 1)
+  }, [])
+  const nimiHost = <NimiHostLayer onLibraryChanged={onNimiLibraryChanged} onSessionCleared={onNimiSessionCleared} />
+  const communityOverlay = !isNimiMode() && communityOpen ? (
     <Suspense fallback={<div className="fixed inset-0 bg-black/60" style={{ zIndex: Z.modal }} role="status" aria-label="正在打开投稿广场" />}>
       <CommunitySquare onClose={() => setCommunityOpen(false)} />
     </Suspense>
   ) : null
-
 
   // 启动失败：给一页能读懂的错误 + 一个重试入口，而不是永远停在黑屏上
   if (bootError) {
@@ -649,7 +657,8 @@ export default function App() {
   // 项目未打开：首次使用先走首启向导（2.4.0 · A1），其余情况进项目管理页
   if (!projectId) {
     return (
-      <>
+      <div className="flex flex-col min-h-screen">
+        {nimiHost}
         <DesktopWriteLockBanner />
         <VaultStatusBanner />
         <PortableWriteLockBanner />
@@ -659,24 +668,23 @@ export default function App() {
           {migrationProbe && <MigrationWizard probe={migrationProbe} onClose={() => setMigrationProbe(null)} />}
           {/* 2.6.3 · 启动自动检查到的新版本（在首页这一支挂载即可：启动默认停在这里） */}
           {updateOpen && <UpdateDialog open={updateOpen} latest={updateLatest} onClose={() => setUpdateOpen(false)} selfInstall={!PORTABLE} />}
-          {/* 左下角统一「数据坞」：本机存储 + 云盘文件同步 + 网页版同步三合一（#032）。
-              此前三者各画一个 fixed 浮层，定位/层级/圆角都不一致，桌面版会互相遮挡。 */}
-          <DataDock />
+          {!needWelcome && <DataDock />}
         </Suspense>
         {bossOverlay}
         {communityOverlay}
-        {/* 3.6.2 · 网页版「有新版本，刷新以应用」：只在 WEB 下自查，组件内自我节流 */}
-        <WebUpdateBanner />
-      </>
+        {!isNimiMode() && <WebUpdateBanner />}
+      </div>
     )
   }
 
   const isEditor = activeTab === 'editor'
 
   return (
-    <div key={`proj-${projectId}`} className="relative flex h-screen overflow-hidden bg-transparent">
+    <div key={`proj-${projectId}`} className="flex flex-col h-screen overflow-hidden bg-transparent">
+      {nimiHost}
+      <div className="relative flex flex-1 min-h-0 overflow-hidden bg-transparent">
       <DesktopWriteLockBanner />
-        <VaultStatusBanner />
+      <VaultStatusBanner />
       <PortableWriteLockBanner />
       {/* 3.5.6：任务完成提示的全站出口（任务页签没打开时也要能收到 toast） */}
       <TaskNoticeBridge />
@@ -754,6 +762,7 @@ export default function App() {
           </ErrorBoundary>
         </div>
       </main>
+      </div>
       {/* 本机存储 / 云盘同步状态在「项目内」由 Sidebar Footer 内嵌承载，
           不再使用全局 fixed 浮层——避免压住侧栏底部的「界面缩放 / 主题」等控件。 */}
       {/* 颉文姬桌面精灵：全局右缘驻留（可在 AI 编辑面板底部开关关闭） */}
@@ -784,8 +793,7 @@ export default function App() {
         </Suspense>
       )}
       {bossOverlay}
-      {/* 3.6.2 · 主界面这一支也要挂：用户可能整晚停在编辑器里，正是最需要提示刷新的场景 */}
-      <WebUpdateBanner />
+      {!isNimiMode() && <WebUpdateBanner />}
     </div>
   )
 }

@@ -33,6 +33,7 @@ import TavernScriptTree from '@/components/tavern/TavernScriptTree'
 import TavernScriptEditor, { type EditingKind } from '@/components/tavern/TavernScriptEditor'
 import TavernScriptAside from '@/components/tavern/TavernScriptAside'
 import { serializeStoryImport } from '@/lib/tavern/storyImport'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import { downloadText } from '@/lib/storage/zip'
 import { useSearchSettings } from '@/components/editor/DraftBits'
 import { interviewToScript, interviewToStory } from '@/lib/tavern/interview'
@@ -304,6 +305,7 @@ export default function TavernScript() {
       setLastSource(source)
       showToast(`已生成六栏（${source.label}）—— 过一遍再保存`)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setDrafting(false)
@@ -344,6 +346,7 @@ export default function TavernScript() {
       setLastSource(source)
       showToast(`已生成世界设定（${source.label}）—— 过一遍再保存`)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setDrafting(false)

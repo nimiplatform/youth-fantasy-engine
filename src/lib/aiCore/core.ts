@@ -410,6 +410,9 @@ export function injectUserSystemPrompt(messages: ChatMessage[], provider?: AIPro
 
 /** 测试前的本地校验：缺字段就别浪费一次网络往返（`aiCore/chat.ts` 与 `aiCore/session.ts` 共用） */
 export function precheck(config: AIProvider): string {
+  if (typeof config.id === 'string' && config.id.startsWith('nimi-slot:')) {
+    return ''
+  }
   const proto = protocolOf(config)
   if (proto === 'ollama') {
     if (!config.model.trim()) return '未选择模型：请先「获取本地模型」并选择一个，或手动填写模型名。'

@@ -108,8 +108,10 @@ function renderToasts() {
   }
   if (!toastRoot) {
     toastRoot = document.createElement('div')
-    // 只设 class，层级由 style.zIndex 从 zLayer 真源取（Tailwind 的任意值 class 无法引用常量）
-    toastRoot.className = 'fixed top-5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none'
+    // 只设 class，层级由 style.zIndex 从 zLayer 真源取（Tailwind 的任意值 class 无法引用常量）；
+    // 顶部距离随 Nimi 顶栏高度自动下移，避免与同步告警/草稿导入条重叠。
+    toastRoot.className = 'fixed left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none'
+    toastRoot.style.top = 'calc(1.25rem + var(--nimi-banner-h, 0px))'
     toastRoot.style.zIndex = String(Z.toast)
     // 结构锚点：通知也是界面，探针/读屏都要能定位它（文案会变，锚点不变）
     toastRoot.dataset.toast = ''

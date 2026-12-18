@@ -328,7 +328,9 @@ export default function ChapterContextPanel({
                           } : {}),
                         })
                         setPlanReview(r.review ?? null)
-                        showToast(describePlanCompareRun(r), r.state === 'completed' ? 'success' : 'error')
+                        if (!r.prompted) {
+                          showToast(describePlanCompareRun(r), r.state === 'completed' ? 'success' : 'error')
+                        }
                       } finally {
                         setPlanBusy(false)
                       }

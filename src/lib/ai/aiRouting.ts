@@ -18,6 +18,8 @@ import { getActiveProvider, isProviderUsable, loadProviders } from '@/lib/aiCore
 import { isLocalModelBlocked, WEB_LOCAL_MODEL_NOTICE } from '@/lib/aiCore/localModelAccess'
 import { tagTaskRole } from '@/lib/aiCore/roleTag'
 import type { AIProvider } from '@/lib/aiCore/core'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { makeNimiSlotProvider, slotIdForTaskRole } from '@/lib/nimi/aiBridge'
 
 export type TaskRole = 'create' | 'review' | 'utility'
 
@@ -139,6 +141,7 @@ async function resolvePrimary(role: TaskRole): Promise<AIProvider | null> {
  *    现有 98+ 个调用点无需逐个改动。标记不会进 JSON、不会进请求载荷。
  */
 export async function resolveProviderFor(role: TaskRole): Promise<AIProvider | null> {
+  if (isNimiMode()) return tagTaskRole(makeNimiSlotProvider(slotIdForTaskRole(role)), role)
   const hit = await resolvePrimary(role)
   return hit ? tagTaskRole(hit, role) : null
 }
@@ -150,6 +153,7 @@ export async function resolveProviderFor(role: TaskRole): Promise<AIProvider | n
  *  · 主模型解析不到时只返回备用里可用的（不抛错；是否可用由调用方决定）。
  */
 export async function resolveProviderChainFor(role: TaskRole): Promise<AIProvider[]> {
+  if (isNimiMode()) return [tagTaskRole(makeNimiSlotProvider(slotIdForTaskRole(role)), role)]
   const [primary, all] = await Promise.all([resolvePrimary(role), loadRouting()])
   const list = await loadProviders().catch(() => [] as AIProvider[])
   const chain: AIProvider[] = []

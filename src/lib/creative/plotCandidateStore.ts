@@ -16,6 +16,7 @@ import { uid } from '@/lib/app/id'
 import { chapterSeqMap } from '@/lib/outline/chapterSeq'
 import { ask } from '@/lib/editor/wordRange'
 import { requireProviderFor } from '@/lib/ai'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import { loadDraftMappingContexts } from '@/lib/flow/draftMapping'
 // 3.6.0 · F：项目还没保存过模板快照时，**内置 schema 就是有效模板**（作者没改过）
 import { TABS } from '@/lib/schema'
@@ -150,6 +151,7 @@ export async function generatePlotCandidates(projectId: string, cardId: string, 
   ok: boolean
   created: number
   error?: string
+  prompted?: boolean
   candidateIds: string[]
 }> {
   const card = await loadCard(projectId, cardId)
@@ -168,6 +170,9 @@ export async function generatePlotCandidates(projectId: string, cardId: string, 
       ...(opts.acpText ? { acpText: opts.acpText } : {}),
     })
   } catch (e) {
+    if (isPromptedNimiGateError(e)) {
+      return { ok: false, created: 0, candidateIds: [], prompted: true }
+    }
     const name = e instanceof Error ? e.name : ''
     return {
       ok: false, created: 0, candidateIds: [],

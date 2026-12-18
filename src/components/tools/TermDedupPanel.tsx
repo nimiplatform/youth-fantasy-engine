@@ -5,6 +5,7 @@ import { useWritingReady } from '@/lib/agentHost/useWritingReady'
 import { aiDedupTerms } from '@/lib/ai/aiTasks'
 import { ToolModal } from '@/components/editor/EditorModals'
 import { Button } from '@/components/common/Button'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 
 interface Props {
@@ -44,6 +45,7 @@ export default function TermDedupPanel({ rows, onClose }: Props) {
         setDone(true)
       }
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       if (mounted.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
       if (mounted.current) setLoading(false)

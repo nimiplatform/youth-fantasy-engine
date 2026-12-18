@@ -1,6 +1,8 @@
 import type { AIProvider } from '@/lib/aiCore/core'
 import { isProviderUsable } from '@/lib/aiCore/session'
 import { isLocalModelBlocked, WEB_LOCAL_MODEL_NOTICE } from '@/lib/aiCore/localModelAccess'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { makeNimiSlotProvider } from '@/lib/nimi/aiBridge'
 
 export type AssistModelChoice = '' | 'acp' | string
 
@@ -25,6 +27,7 @@ export function resolveAssistModel(args: {
   activeId: string | null
   acpReady: boolean
 }): ResolvedAssistModel {
+  if (isNimiMode()) return { kind: 'api', provider: makeNimiSlotProvider('writing') }
   const { choice, providers, activeId, acpReady } = args
   if (choice === 'acp') {
     if (acpReady) return { kind: 'acp' }

@@ -17,6 +17,7 @@ import { fetchWithTimeout, isCancelled, openaiBaseOf } from '@/lib/aiCore/transp
 import { withApiModeLease } from '@/lib/agentHost/modeBridge'
 import { mergeHeaders } from '@/lib/aiCore/headers'
 import { vaultRequest, type VaultInit } from '@/lib/aiCore/proxyFetch'
+import { embedViaNimiSlot, isNimiEmbedConfig } from '@/lib/nimi/aiBridge'
 
 export interface EmbedConfig {
   /** 3.4.2：新增 gemini；anthropic 不提供 embedding 接口，不会出现在这里 */
@@ -83,6 +84,7 @@ export function embedPath(cfg: Pick<EmbedConfig, 'type' | 'baseUrl'> & { model?:
 /** 配置是否填全（缺一不可）。不完整时连请求都不发 —— 与 `precheck` 同思路 */
 export function embedConfigError(cfg: EmbedConfig | null | undefined): string {
   if (!cfg) return '尚未配置嵌入模型'
+  if (isNimiEmbedConfig(cfg)) return ''
   if (!stripSlash(cfg.baseUrl)) return '嵌入模型缺少接口地址'
   if (!(cfg.model ?? '').trim()) return '嵌入模型缺少模型名'
   // 非本机的 OpenAI 兼容端必须有密钥；ollama 与 local 走免密钥
@@ -201,6 +203,9 @@ export async function embedTexts(
   signal?: AbortSignal,
 ): Promise<EmbedResult> {
   const list = (texts ?? []).map(t => String(t ?? ''))
+  if (isNimiEmbedConfig(cfg)) {
+    return embedViaNimiSlot(list, signal)
+  }
   const bad = embedConfigError(cfg)
   if (bad) return { ok: false, error: bad }
   if (list.length === 0) return { ok: false, error: '没有需要嵌入的文本' }

@@ -18,6 +18,7 @@ import {
 } from '@/lib/tavern/draft'
 import { webSearchWithoutLease } from '@/lib/ai/webSearch'
 import { useAcpWriting } from '@/lib/agentHost/useAcpWriting'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 /** 十三栏的显示名（预览用；顺序＝四章顺序） */
 const CARD_FIELD_LABELS: [keyof CardDraft, string][] = [
@@ -77,6 +78,7 @@ export default function TavernCardDraftDialog({ open, existing, onClose, onApply
       setFields(res.fields)
       setSource(res.source)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)

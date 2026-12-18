@@ -21,6 +21,7 @@ import { newAuthorFence, authorBlock } from '@/lib/ai/promptGuard'
 import type { CallRequestContext } from '@/lib/ai/callTracking'
 import type { PromptDef } from '@/lib/ai/promptSettings'
 import { locatePlanQuote, summarizePlanCompare, type PlanCompletionStatus, type PlanCompareResult, type PlanCompareSummary } from '@/lib/aiTasks/planCompare'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 /** 方案 §5.2：列表最多 20 项，超出要标明结果数量限制 */
 export const MAX_PLAN_COMPARE_ITEMS = 20
@@ -193,6 +194,7 @@ export interface PlanCompareAiOutcome {
   state: 'completed' | 'invalid' | 'failed'
   review?: PlanCompareReview
   error?: string
+  prompted?: boolean
 }
 
 /**
@@ -250,6 +252,7 @@ ${authorBlock(fence, chapterText.trim() || '（空章节）')}
     }
     return { state: 'completed', review: reviewPlanCompare(text, planItems, chapterText) }
   } catch (e) {
+    if (isPromptedNimiGateError(e)) return { state: 'failed', prompted: true }
     return { state: 'failed', error: e instanceof Error ? e.message : String(e) }
   }
 }

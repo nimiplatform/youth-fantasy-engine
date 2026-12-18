@@ -21,6 +21,7 @@ import type { Chapter } from '@/lib/types'
 import { Button } from '@/components/common/Button'
 import { confirmDialog, showToast } from '@/components/dialogs/dialogs'
 import { downloadText } from '@/lib/storage/zip'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 // 2.9.1：走 checkLog 的包装（与检查工具 / 编辑器弹窗共用缓存与台账）
 import { continuityLogged, foreshadowLogged, manuscriptLogged, repetitionLogged, trendOf, type CheckTrend } from '@/lib/audit/checkLog'
 import CheckTrendNote from '@/components/audit/CheckTrendNote'
@@ -285,6 +286,7 @@ export default function ManuscriptCheckPanel() {
       setChg(report)
       await saveChangeList(pid, report)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       if ((e as { name?: string } | null)?.name === 'AbortError') showToast('已取消这次生成', 'info')
       else showToast(e instanceof Error ? e.message : '生成失败', 'error')
     } finally {

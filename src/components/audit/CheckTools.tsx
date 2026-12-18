@@ -33,6 +33,7 @@ import { Button } from '@/components/common/Button'
 import WcpExportModal from '@/components/wcp/WcpExportModal'
 import WcpImportModal from '@/components/wcp/WcpImportModal'
 import { useWcpInboxOpenRequest } from '@/components/wcp/useWcpInboxWatch'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 // 风险 / 严重度色标签
 const riskBadge = (r: string) =>
@@ -265,7 +266,10 @@ export default function CheckTools() {
     if (hits.length === 0) { showToast('未检出敏感词，无需 AI 检测'); return }
     setReviewLoading(true); setReviewErr(''); setReview([]); setStreamText('')
     try { setReview(await aiReviewSensitive(hits, { onToken: (d) => setStreamText(prev => prev + d) })) }
-    catch (e) { setReviewErr(e instanceof Error ? e.message : String(e)) }
+    catch (e) {
+      if (isPromptedNimiGateError(e)) return
+      setReviewErr(e instanceof Error ? e.message : String(e))
+    }
     finally { setReviewLoading(false) }
   }
 
@@ -285,7 +289,10 @@ export default function CheckTools() {
       setFindings(r.result?.data ?? [])
       setAuditRun(true)
       setAuditStatus(r.state === 'completed' ? '' : r.state)
-    } catch (e) { setAuditErr(e instanceof Error ? e.message : String(e)) }
+    } catch (e) {
+      if (isPromptedNimiGateError(e)) return
+      setAuditErr(e instanceof Error ? e.message : String(e))
+    }
     finally { setAuditLoading(false) }
   }
 

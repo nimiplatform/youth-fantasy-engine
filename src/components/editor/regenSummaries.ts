@@ -2,6 +2,7 @@
  * 批量重生成章节摘要 —— **逐章计账**的执行体（UX09 · 生成部分失败不再静默 + 3.9.2 内容指纹增量跳过与受限并发）。
  */
 import type { Chapter } from '@/lib/types'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 export interface RegenFailure {
   id: string
@@ -124,6 +125,7 @@ export async function runRegenSummaries(chapters: readonly Chapter[], deps: Rege
         }
       }
     } catch (error) {
+      if (isPromptedNimiGateError(error)) { aborted = true; throw error }
       if (deps.isAborted()) { aborted = true; return }
       failed.push({ id: chapter.id, title: chapter.title, reason: '生成失败：' + regenFailureReason(error), summarySaved: false })
     }

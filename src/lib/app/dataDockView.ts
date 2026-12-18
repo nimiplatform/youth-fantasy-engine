@@ -14,7 +14,7 @@ export interface DataDockView {
   /** 整块是否渲染 */
   render: boolean
   /** 「数据存储」行渲染哪条 */
-  storageBar: 'portable' | 'desktop' | 'guest' | 'web'
+  storageBar: 'portable' | 'desktop' | 'guest' | 'web' | 'nimi'
   /** 是否显示「开发预览环境」提示条（仅「非桌面 且 dev」时） */
   showDevHint: boolean
 }
@@ -41,9 +41,14 @@ export function decideDataDockView(flags: {
   web?: boolean
   /** 网页版游客模式（数据在 IndexedDB）。可选，缺省 false */
   guest?: boolean
+  /** Nimi App 载体模式（managed-web / Hosted Web） */
+  nimi?: boolean
   dev: boolean
 }): DataDockView {
-  const { desktop, portable, web = false, guest = false, dev } = flags
+  const { desktop, portable, web = false, guest = false, nimi = false, dev } = flags
+  if (nimi) {
+    return { render: true, storageBar: 'nimi', showDevHint: false }
+  }
   return {
     render: desktop || portable || web || guest || dev,
     storageBar: web ? (guest ? 'guest' : 'web') : portable ? 'portable' : guest ? 'guest' : 'desktop',

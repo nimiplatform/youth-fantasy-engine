@@ -32,6 +32,7 @@ import {
   type CharJournal, type CharJournalEntry,
 } from '@/lib/tavern/types'
 import { isMemoryEmpty } from '@/lib/tavern/memory'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import {
   toCardFile, toCardBundle, parseCardFile, parseCardBundle, cardFileName,
   CARD_BUNDLE_SUFFIX, describeWarnings, type CardBundleItem,
@@ -396,7 +397,8 @@ export function useTavernCardModel() {
       })
       await store.saveMemory(m)
       return 'ai'
-    } catch {
+    } catch (e) {
+      if (isPromptedNimiGateError(e)) throw e
       await store.saveMemory(draftMemoryFromCard(card))
       return 'draft'
     }
@@ -414,6 +416,7 @@ export function useTavernCardModel() {
         how === 'ai' ? '初版记忆已生成（AI 依据角色卡整理）' : '初版记忆已生成（直接摘录角色卡，未接模型）',
         how === 'ai' ? 'success' : 'info')
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setSeedingMem(false)
@@ -619,6 +622,7 @@ export function useTavernCardModel() {
         `${tip} · 初版记忆已生成（${how === 'ai' ? 'AI 整理' : '直接摘录'}）· 还没有归属故事，在卡里选一个才能用于对话`,
         g.length ? 'info' : 'success')
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(`转换失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setConverting(false)

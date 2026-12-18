@@ -28,6 +28,7 @@ import {
   type InterviewArchive,
 } from '@/lib/creative/interviewStore'
 import { Button } from '@/components/common/Button'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import { Modal } from '@/components/dialogs/Modal'
 import { candidateApplyContext, useCandidateApply } from '@/components/common/useCandidateApply'
 import type { CandidateSubmit } from '@/lib/ai/candidateApply'
@@ -140,7 +141,7 @@ export default function InterviewChat({
       // 先 setState 再落盘：界面不等库（落盘失败也不该让对话卡住）
       persist(res.state)
     } catch (e) {
-      if (!aliveRef.current || owner !== candidateApplyContext()) return
+      if (!aliveRef.current || owner !== candidateApplyContext() || isPromptedNimiGateError(e)) return
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
       if (aliveRef.current) setBusy(false)

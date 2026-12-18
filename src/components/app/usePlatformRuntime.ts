@@ -16,6 +16,7 @@ import { installPortableVecKb } from '@/lib/storage/portableVecKb'
 import { checkQuotaNotice } from '@/lib/app/quotaNotice'
 import { takeBackupFailure } from '@/lib/sync/backup'
 import { applyStoredNetProxy } from '@/lib/settings/netPrefs'
+import { isNimiMode } from '@/lib/nimi/mode'
 
 /**
  * 桌面 / 便携 / 网页平台的存储装载、关窗冲刷、自动同步、配额与存储故障告警订阅。
@@ -25,7 +26,7 @@ export function usePlatformRuntime(): boolean {
   const autoSyncStarted = useRef(false)
 
   useEffect(() => {
-    if (!fileReady || (!DESKTOP && (!WEB || WEB_GUEST))) return
+    if (isNimiMode() || !fileReady || (!DESKTOP && (!WEB || WEB_GUEST))) return
     const tick = () => {
       if (document.hidden) return
       const id = DESKTOP ? getSyncAccountId() : (window as unknown as { __YFE_USER__?: { id?: string } }).__YFE_USER__?.id
@@ -133,6 +134,7 @@ export function usePlatformRuntime(): boolean {
   }, [fileReady])
 
   useEffect(() => {
+    if (isNimiMode()) return
     void applyStoredNetProxy()
   }, [])
 

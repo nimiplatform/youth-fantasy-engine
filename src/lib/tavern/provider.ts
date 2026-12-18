@@ -11,6 +11,8 @@ import { chat, isProviderUsable, typeLabel, loadProviders, requireActiveProvider
 import { getTavernSettings } from '@/lib/tavern/settings'
 import { tavernAcpSnapshot } from '@/lib/tavern/acpChat'
 import { connectionModeStatus } from '@/lib/agentHost/modeBridge'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { getNimiAiReadyInfo, makeNimiSlotProvider } from '@/lib/nimi/aiBridge'
 
 /** 「调一次模型」的函数类型 —— 测试注入桩模型用的口子 */
 export type ChatFn = typeof chat & {
@@ -45,6 +47,9 @@ export async function resolveTavernProvider(
   ref?: { providerId?: string },
   fallbackProviderId?: string,
 ): Promise<{ provider: AIProvider; fellBack: boolean }> {
+  if (isNimiMode()) {
+    return { provider: makeNimiSlotProvider('writing'), fellBack: false }
+  }
   // 优先会话自己指定的；会话没指定则用**控制面板的默认模型**；都没有才回退全局活动模型。
   //
   // 🔴 面板默认模型在这里兜底，而不是指望每个调用点自己传第二参 ——
@@ -118,6 +123,10 @@ export type TavernReadyInfo = {
  * 未配置时**不要**抛 —— 调用方是渲染期的守卫，抛会炸掉整个组件。
  */
 export async function checkTavernReady(ref?: { providerId?: string }): Promise<TavernReadyInfo> {
+  if (isNimiMode()) {
+    const info = getNimiAiReadyInfo('writing')
+    return { ready: info.ready, label: info.label, fellBack: false, windowTokens: 128_000 }
+  }
   /**
    * 3.5.5：ACP 可用时不需要 API 模型。
    *

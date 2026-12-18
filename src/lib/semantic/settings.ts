@@ -19,6 +19,8 @@ import { loadProviders } from '@/lib/aiCore/session'
 import type { AIProvider } from '@/lib/aiCore/core'
 import { protocolOf } from '@/lib/aiCore/core'
 import type { EmbedConfig } from '@/lib/semantic/embed'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { getNimiEmbedConfig, getNimiEmbeddingStatus } from '@/lib/nimi/aiBridge'
 
 /** 存储键（落 `meta`，全局共享 —— 与模型配置同理，不随小说项目切换） */
 const K_EMBEDDING = 'aiEmbedding'
@@ -74,6 +76,7 @@ export async function resolveEmbedConfig(
   s?: EmbeddingSettings,
   providers?: AIProvider[],
 ): Promise<EmbedConfig | null> {
+  if (isNimiMode()) return getNimiEmbedConfig()
   const set = s ?? (await loadEmbeddingSettings())
   if (!set.providerId) return null
   const list = providers ?? (await loadProviders())
@@ -107,6 +110,7 @@ export async function embeddingStatus(
   s?: EmbeddingSettings,
   providers?: AIProvider[],
 ): Promise<EmbeddingStatus> {
+  if (isNimiMode()) return getNimiEmbeddingStatus()
   const set = s ?? (await loadEmbeddingSettings())
   if (!set.providerId) return { ready: false, reason: '未选择嵌入模型', label: '' }
   const list = providers ?? (await loadProviders())

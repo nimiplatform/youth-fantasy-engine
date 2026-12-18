@@ -26,6 +26,8 @@
 
 </div>
 
+> **Nimi App 适配说明**：本分支（`nimi`）基于上游 [tgxy2026/youth-fantasy-engine](https://github.com/tgxy2026/youth-fantasy-engine)（MIT License）基线提交 `7899365`（`v3.9.5`）完成 Nimi 双载体（`managed-web` + `web`）适配，支持访客离线本地草稿优先体验、按需连接 Nimi PC 托管书库与 AI 模型槽位。
+
 ---
 
 ## 目录

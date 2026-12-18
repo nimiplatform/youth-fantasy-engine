@@ -10,6 +10,7 @@ import { aiChapterSummary } from '@/lib/ai/aiTasks'
 import { showToast, confirmDialog } from '@/components/dialogs/dialogs'
 import { acpReportText } from '@/lib/agentHost/acpReport'
 import { captureOwnedOperation } from '@/lib/storage/ownedOperation'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 export interface ManualSummaryArgs {
   /** 当前就绪状态（ACP 已连接或 API 模型已配置） */
@@ -63,6 +64,7 @@ export function useManualSummary(args: ManualSummaryArgs) {
       a.apply(summary)
       showToast('已用 AI 生成章节压缩摘要', 'success')
     } catch (error) {
+      if (isPromptedNimiGateError(error)) return
       if (controller.signal.aborted) showToast('摘要生成已中止', 'info')
       else if (error instanceof Error && error.message === '已取消发送。') showToast('已取消发送', 'info')
       else showToast('摘要生成失败：' + (error instanceof Error ? error.message : String(error)), 'error')

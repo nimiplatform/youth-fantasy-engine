@@ -16,6 +16,8 @@ import { Z } from '@/lib/app/zLayer'
 import { usePersistedBool } from '@/lib/settings/uiPrefs'
 import DensityControl from '@/components/settings/DensityControl'
 import DesktopCloudAccount from '@/components/app/DesktopCloudAccount'
+import NimiDataBar from '@/components/nimi/NimiDataBar'
+import { isNimiMode } from '@/lib/nimi/mode'
 
 /**
  * 左下角统一「数据坞」—— 全应用**唯一允许**的全局浮层（#032 布局规范化）。
@@ -77,7 +79,7 @@ export default function DataDock() {
   // 桌面版 / 便携版 / 网页云端 / 网页游客 / dev 预览五态判定（判定落在 lib/app/dataDockView，便于单测）
   // 🔴 网页版的云端模式同时带 PORTABLE 标记（复用它那套 HTTP StoreOps），
   //    所以必须把 `web` 传进去并**优先于便携判定** —— 否则会显示成便携版的「数据文件 ./data/xxx.json」。
-  const view = decideDataDockView({ desktop: DESKTOP, portable: PORTABLE, web: WEB, guest: GUEST || WEB_ACCOUNT_LOCAL, dev: DEV })
+  const view = decideDataDockView({ desktop: DESKTOP, portable: PORTABLE, web: WEB, guest: GUEST || WEB_ACCOUNT_LOCAL, nimi: isNimiMode(), dev: DEV })
 
   if (!view.render) return null
 
@@ -99,7 +101,7 @@ export default function DataDock() {
         type="button"
         onClick={() => setCollapsed(!collapsed)}
         title={collapsed
-          ? `展开左下角工具栏（${view.storageBar === 'web' ? '云端存储' : view.storageBar === 'guest' ? '本地存储' : '本机存储'}）`
+          ? `展开左下角工具栏（${view.storageBar === 'nimi' ? 'Nimi 存储' : view.storageBar === 'web' ? '云端存储' : view.storageBar === 'guest' ? '本地存储' : '本机存储'}）`
           : '收起到底边（只留这条箭头）'}
         aria-label={collapsed ? '展开左下角工具栏' : '收起左下角工具栏'}
         aria-expanded={!collapsed}
@@ -132,18 +134,20 @@ export default function DataDock() {
               </>
             )}
             <div className="flex items-center gap-1.5 text-xs text-ink-300">
-              {/* 标题随形态变：桌面/便携说「本机」，云端说「云端」，游客说「本地」 */}
+              {/* 标题随形态变：Nimi 说「Nimi 存储」，桌面/便携说「本机」，云端说「云端」，游客说「本地」 */}
               <span className="font-medium">
-                {view.storageBar === 'web' ? '云端存储' : view.storageBar === 'guest' ? '本地存储' : '本机存储'}
+                {view.storageBar === 'nimi' ? 'Nimi 存储' : view.storageBar === 'web' ? '云端存储' : view.storageBar === 'guest' ? '本地存储' : '本机存储'}
               </span>
             </div>
-            {view.storageBar === 'web'
-              ? <WebDataBar />
-              : view.storageBar === 'portable'
-                ? <PortableDataBar />
-                : view.storageBar === 'guest'
-                  ? <GuestDataBar />
-                  : <DesktopDataBar />}
+            {view.storageBar === 'nimi'
+              ? <NimiDataBar />
+              : view.storageBar === 'web'
+                ? <WebDataBar />
+                : view.storageBar === 'portable'
+                  ? <PortableDataBar />
+                  : view.storageBar === 'guest'
+                    ? <GuestDataBar />
+                    : <DesktopDataBar />}
           </div>
 
           {CLOUD_FILE_SYNC && (

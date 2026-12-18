@@ -18,6 +18,7 @@ import {
   requireActiveProvider, composeSystemPrompt, protocolOf,
 } from '@/lib/ai'
 import { assistModelPrefKey, resolveAssistModel, type AssistModelChoice } from '@/lib/ai/aiAssistModel'
+import { isNimiMode } from '@/lib/nimi/mode'
 import { readStringPref, writeStringPref } from '@/lib/settings/uiPrefs'
 import { useAIReady } from '@/lib/ai/useAIReady'
 import { useAcpWriting } from '@/lib/agentHost/useAcpWriting'
@@ -320,30 +321,36 @@ export default function AIAssist({ reloadKey = 0 }: { reloadKey?: number }) {
           </span>
         )}
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
-          <span className="text-10 text-ink-500">窗口模型</span>
-          <select
-            aria-label="AI 辅助规划模型"
-            value={modelChoice}
-            onChange={e => onChangeModelChoice(e.target.value)}
-            disabled={!canSendNow && providers.length === 0 && !acpWriting?.ready}
-            className="rounded border border-ink-700 bg-ink-900 px-2 py-1 text-11 text-ink-200 outline-none focus:border-amber/50 max-w-[14rem]"
-          >
-            <option value="">
-              {acpWriting?.ready
-                ? `跟随全局（ACP · ${acpWriting.name}）`
-                : active
-                  ? `跟随全局（${active.name} · ${active.model || '未选模型'}）`
-                  : '跟随全局（未配置）'}
-            </option>
-            {providers.map(p => (
-              <option key={p.id} value={p.id}>
-                {p.name}{p.model ? ` · ${p.model}` : ''}
-              </option>
-            ))}
-            {acpWriting?.ready && (
-              <option value="acp">ACP · {acpWriting.name}</option>
-            )}
-          </select>
+          {isNimiMode() ? (
+            <nimi-model-pill slot-id="writing" />
+          ) : (
+            <>
+              <span className="text-10 text-ink-500">窗口模型</span>
+              <select
+                aria-label="AI 辅助规划模型"
+                value={modelChoice}
+                onChange={e => onChangeModelChoice(e.target.value)}
+                disabled={!canSendNow && providers.length === 0 && !acpWriting?.ready}
+                className="rounded border border-ink-700 bg-ink-900 px-2 py-1 text-11 text-ink-200 outline-none focus:border-amber/50 max-w-[14rem]"
+              >
+                <option value="">
+                  {acpWriting?.ready
+                    ? `跟随全局（ACP · ${acpWriting.name}）`
+                    : active
+                      ? `跟随全局（${active.name} · ${active.model || '未选模型'}）`
+                      : '跟随全局（未配置）'}
+                </option>
+                {providers.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}{p.model ? ` · ${p.model}` : ''}
+                  </option>
+                ))}
+                {acpWriting?.ready && (
+                  <option value="acp">ACP · {acpWriting.name}</option>
+                )}
+              </select>
+            </>
+          )}
         </div>
       </div>
 

@@ -18,6 +18,7 @@ import type { PromptDef } from '@/lib/ai/promptSettings'
 import { cleanChapterOutput } from '@/lib/aiTasks/rewrite'
 import { deAiGenerateRule } from '@/lib/ai/deAiStyle'
 import { AcpStructuredError, acpField, acpJsonInstruction, acpList, acpNumber, decodeAcpRows } from '@/lib/agentHost/acpStructured'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 /** 「写作简报」的可编辑正文（出厂默认；作者可在「模型设置 → AI 提示词」里改） */
 let P_writing_briefing = `你是网文资深编辑兼创作助手。作者马上要动笔写下一章，请基于提供的设定资料与当前进度，生成一份「本章写作简报」，帮作者不丢线、不卡文、不 OOC。
@@ -430,6 +431,7 @@ ${chapterText.trim() ? authorBlock(fence, chapterText.trim()) : '（空）'}
       sourceId: 'ooc',
     }
   } catch (e) {
+    if (isPromptedNimiGateError(e)) throw e
     if (isCancelled(e)) return one('cancelled', 'cancelled')
     return one('failed', e instanceof Error ? e.message.slice(0, 80) : 'unknown')
   }

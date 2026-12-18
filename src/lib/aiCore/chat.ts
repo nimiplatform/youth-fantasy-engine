@@ -38,6 +38,8 @@ import { withApiModeLease } from '@/lib/agentHost/modeBridge'
 // 3.2.0 · WQ4：请求预算（按**实际模型窗口**核对完整请求，放不下就明确申报）
 import { planRequestBudget, AIContextOverflowError } from '@/lib/ai/requestBudget'
 import { effectiveWindowOf, lookupWindow, MIN_SANE_WINDOW } from '@/lib/ai/modelCapacity'
+import { chatViaNimiSlot, isNimiSlotProvider } from '@/lib/nimi/aiBridge'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 // 3.4.2：旧的公共符号仍从本文件再导出，保持既有 import 契约不变
 export { OPENAI_SAFE_SAMPLING, MAX_REQUESTS_PER_CALL, shouldDegradeOn400 } from '@/lib/aiCore/protocols/shared'
 
@@ -181,6 +183,7 @@ async function chatRaw(config: AIProvider, messages: ChatMessage[], o: CallOpts)
  * 按该用途的备用链做故障转移；未标记的调用行为与改造前逐字一致。
  */
 export async function chat(config: AIProvider, messages: ChatMessage[], opts: ChatOptions = {}): Promise<string> {
+  if (isNimiSlotProvider(config)) return chatOnce(config, messages, opts)
   const role = taskRoleOf(config)
   if (!role) return chatOnce(config, messages, opts)
   const chain = await resolveProviderChainFor(role).catch(() => [] as AIProvider[])
@@ -303,15 +306,17 @@ async function chatOnce(
       opts.onToken!(delta)
     }
     : undefined
+  const nimiSlotCall = isNimiSlotProvider(config)
   const wireProtocol = protocolOf(config)
   // 🔴 未接入的协议在**发送前**就明确报错，绝不静默退回 OpenAI 兼容
-  const driver = driverFor(wireProtocol)
-  if (!driver) {
+  const driver = nimiSlotCall ? null : driverFor(wireProtocol)
+  if (!nimiSlotCall && !driver) {
     throw new Error(`暂不支持该线协议（${wireProtocol}）：请到「模型设置 → 模型配置」改选已支持的协议，或升级到包含该协议的新版本。`)
   }
   // 3.4.2：按 driver 能力决定实际下发到哪一档（Anthropic 只支持 json-schema）
-  const canWire = driver.structuredWire === true
-    || (driver.structuredWire === 'json-schema' && wireFormat === 'json-schema')
+  const canWire = nimiSlotCall
+    || driver!.structuredWire === true
+    || (driver!.structuredWire === 'json-schema' && wireFormat === 'json-schema')
   const effectiveWireFormat = canWire ? wireFormat : 'none'
   const limitations = effectiveWireFormat === wireFormat
     ? protocol.limitations
@@ -319,28 +324,34 @@ async function chatOnce(
   const usageSource: ChatUsage['source'] = wireProtocol === 'ollama'
     ? 'ollama'
     : wireProtocol === 'openai-chat' ? 'openai' : wireProtocol
+  const quotaMode = driver ? driver.capabilities.quota : ('unknown' as const)
   try {
-    const raw = await chatRaw(config, msgs, {
-      timeoutMs: opts.timeoutMs ?? CHAT_TIMEOUT_MS,
-      think,
-      signal: opts.signal,
-      onToken: wrappedOnToken,
-      temperature,
-      // 2.9.2：显式传入优先；否则用「模型配置 → 文本生成微调」里填的那组参数。
-      // 🔴 不填时 `samplingOptionsOf` 返回 undefined ⇒ 请求体与改动前逐字节一致。
-      // 🔴 `json: true` 的结构化任务**不下发**这组参数 —— 温度已被强制成低温（见 ai.ts 的
-      //    JSON_TASK_TEMPERATURE）以保解析稳定，惩罚项若照发，作者为「文风」调的参数就会
-      //    作用到抽取 / 解析任务上，同样会劣化 JSON 稳定性。这与界面上「结构化任务不受影响」
-      //    的承诺同口径（2026-10-09 审计修）。
-      //    ⚠️ 只抑制**兜底来源**：显式传入的 `opts.extraOptions` 一律照发 ——
-      //       酒馆走的就是显式那一路，它有自己的参数面板，不该被这里改动。
-      extraOptions: opts.extraOptions ?? (protocol.output !== 'text' ? undefined : samplingOptionsOf(config)),
-      ...(effectiveWireFormat !== 'none' ? { wireFormat: effectiveWireFormat } : {}),
-      ...(effectiveWireFormat === 'json-schema' && opts.schema ? { jsonSchema: opts.schema } : {}),
-      ...(opts.idleTimeoutMs !== undefined ? { idleTimeoutMs: opts.idleTimeoutMs } : {}),
-      ...(opts.outputTokens !== undefined ? { outputTokens: opts.outputTokens } : {}),
-      ...(opts.disableCompatibilityRetry ? { disableCompatibilityRetry: true } : {}),
-    })
+    const extraOptions = opts.extraOptions ?? (protocol.output !== 'text' ? undefined : samplingOptionsOf(config))
+    const raw = nimiSlotCall
+      ? await chatViaNimiSlot(config, msgs, {
+          signal: opts.signal,
+          onToken: wrappedOnToken,
+          temperature,
+          extraOptions,
+          outputTokens: opts.outputTokens,
+          think,
+          wireFormat: effectiveWireFormat,
+          ...(effectiveWireFormat === 'json-schema' && opts.schema ? { jsonSchema: opts.schema } : {}),
+          intent: opts.intent,
+        })
+      : await chatRaw(config, msgs, {
+          timeoutMs: opts.timeoutMs ?? CHAT_TIMEOUT_MS,
+          think,
+          signal: opts.signal,
+          onToken: wrappedOnToken,
+          temperature,
+          extraOptions,
+          ...(effectiveWireFormat !== 'none' ? { wireFormat: effectiveWireFormat } : {}),
+          ...(effectiveWireFormat === 'json-schema' && opts.schema ? { jsonSchema: opts.schema } : {}),
+          ...(opts.idleTimeoutMs !== undefined ? { idleTimeoutMs: opts.idleTimeoutMs } : {}),
+          ...(opts.outputTokens !== undefined ? { outputTokens: opts.outputTokens } : {}),
+          ...(opts.disableCompatibilityRetry ? { disableCompatibilityRetry: true } : {}),
+        })
     lifecycle = transitionLifecycle(lifecycle, 'completed')
     const out = raw.content
     // 3.2.0 · WQ7：**真实用量优先**；只有拿不到时才退回估算，并打上 `tokensEstimated`
@@ -350,7 +361,7 @@ async function chatOnce(
     reportUsage({
       model: config.model, ms: Date.now() - t0, source: usageSource, at: Date.now(),
       // 按协议驱动的能力声明记录额度口径
-      quota: driver.capabilities.quota,
+      quota: quotaMode,
       request,
       protocol: {
         output: protocol.output,
@@ -369,6 +380,9 @@ async function chatOnce(
     })
     return out
   } catch (e) {
+    if (isPromptedNimiGateError(e)) {
+      throw e
+    }
     lifecycle = transitionLifecycle(
       lifecycle,
       e instanceof AICancelled ? 'cancelled' : 'failed',
@@ -378,7 +392,7 @@ async function chatOnce(
     // 统计页据此显示「被拒 N 次」，方便复盘哪段内容老被拒（§14）
     reportUsage({
       model: config.model, ms: Date.now() - t0, source: usageSource, at: Date.now(),
-      quota: driver.capabilities.quota,
+      quota: quotaMode,
       // 🔴 失败调用也带同一份 request：同一次逻辑调用的「失败」与「成功」用同一个 taskId
       //    串得起来 —— 只记成功那一次，会让「试了三次才通」看起来像一次就通。
       request,

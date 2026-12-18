@@ -28,6 +28,7 @@ import AutoTextarea from '@/components/common/AutoTextarea'
 import NumberField from '@/components/common/NumberField'
 import { RefsField, SearchPlanLine, DraftSourceLine, useSearchSettings } from '@/components/editor/DraftBits'
 import { buildProjectContext } from '@/lib/ai/aiContext'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import {
   getWorldSetting, saveWorldSetting, draftWorldSetting, worldToText,
   isEmptyWorld, worldEntriesOf, buildPlotWorldBook, batchSetWorldSectionStates,
@@ -132,6 +133,7 @@ export default function TavernWorld() {
       setLastSource(source)
       showToast(`已从项目资料提炼成 ${out.sections.length} 节（${source.label}）—— 过一遍再保存`)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setDrafting(false)

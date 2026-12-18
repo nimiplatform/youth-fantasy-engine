@@ -23,6 +23,7 @@ import {
 } from '@/lib/tavern/script'
 import type { DraftSource } from '@/lib/tavern/draft'
 import type { TavernScript } from '@/lib/tavern/types'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 export default function TavernScriptDialog({ open, onClose, onSaved, editing, storyId }: {
   open: boolean
@@ -79,6 +80,7 @@ export default function TavernScriptDialog({ open, onClose, onSaved, editing, st
       setLastSource(source)
       showToast(`已生成六栏（${source.label}）—— 过一遍再保存`)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       showToast(`生成失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setDrafting(false)

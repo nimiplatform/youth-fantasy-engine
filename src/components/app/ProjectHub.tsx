@@ -38,6 +38,8 @@ import ProjectCatalogFilters, { type ProjectFilterType, type ProjectSortKey } fr
 import ProjectCreateForm, { type CreateFormValue } from '@/components/app/ProjectCreateForm'
 import ProjectEditDialog, { type EditFormValue } from '@/components/app/ProjectEditDialog'
 import { ProjectHubNoProjects, ProjectHubNoSelection } from '@/components/app/ProjectHubEmptyStates'
+import { isNimiMode } from '@/lib/nimi/mode'
+import { NIMI_LIBRARY_CHANGED_EVENT } from '@/lib/nimi/guestLifecycle'
 
 const HelpCenter = lazyPage(() => import('@/components/help/HelpCenter'), '帮助中心')
 const BackupManager = lazyPage(() => import('@/components/app/BackupManager'), '备份管理')
@@ -119,6 +121,11 @@ export default function ProjectHub({ onOpen, onReplayWelcome }: Props) {
   }, [])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const onReload = () => { void load() }
+    window.addEventListener(NIMI_LIBRARY_CHANGED_EVENT, onReload)
+    return () => window.removeEventListener(NIMI_LIBRARY_CHANGED_EVENT, onReload)
+  }, [load])
 
   const filteredProjects = useMemo(() => {
     const kw = query.trim().toLowerCase()
@@ -389,15 +396,19 @@ export default function ProjectHub({ onOpen, onReplayWelcome }: Props) {
           <Button variant="secondary" size="md" onClick={() => fileRef.current?.click()}>
             <FileDown size={14} /> 导入已有项目
           </Button>
-          {/* 3.5.0 · 投稿广场：不依赖打开任何一本书；未登录可浏览，登录后才能投稿 */}
-          <Button variant="secondary" size="md" onClick={openCommunity} title="打开投稿广场（可浏览、投稿、评论与排行）">
-            <MessagesSquare size={14} /> 投稿广场
-            <NavBadge
-              count={communityBadge.square}
-              dim={communityBadge.stream === 'degraded'}
-            />
-          </Button>
-          <CloudSyncPanel inline block={false} showState={false} size="md" onProjectsChanged={load} />
+          {!isNimiMode() && (
+            <>
+              {/* 3.5.0 · 投稿广场：不依赖打开任何一本书；未登录可浏览，登录后才能投稿 */}
+              <Button variant="secondary" size="md" onClick={openCommunity} title="打开投稿广场（可浏览、投稿、评论与排行）">
+                <MessagesSquare size={14} /> 投稿广场
+                <NavBadge
+                  count={communityBadge.square}
+                  dim={communityBadge.stream === 'degraded'}
+                />
+              </Button>
+              <CloudSyncPanel inline block={false} showState={false} size="md" onProjectsChanged={load} />
+            </>
+          )}
           <input
             ref={fileRef}
             type="file"

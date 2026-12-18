@@ -12,6 +12,7 @@ import { JSON_ARRAY_STRICT_TAIL, JSON_OBJECT_STRICT_TAIL } from '@/lib/aiCore/pr
 import type { StepExecutionResult, StepResultState } from '@/lib/revision/revisionTypes'
 import { acpJsonInstruction } from '@/lib/agentHost/acpStructured'
 import { acpTextFor } from '@/lib/agentHost/acpRegistry'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 /** 「文风体检」的可编辑正文（出厂默认；作者可在「模型设置 → AI 提示词」里改） */
 let P_style_audit = `你是资深中文网文文风编辑。作者提供了《写作规范》（个人坏习惯词清单 / 标点规范 / 视角规则）和本章正文，请对照规范体检本章文风质量，指出影响阅读体验的文风毛病。
@@ -206,6 +207,7 @@ ${chapterText.trim() ? authorBlock(fence, chapterText.trim()) : '（作者未指
       sourceId: 'continuity',
     }
   } catch (e) {
+    if (isPromptedNimiGateError(e)) throw e
     if (isCancelled(e)) return one('cancelled', 'cancelled')
     return one('failed', e instanceof Error ? e.message.slice(0, 80) : 'unknown')
   }
@@ -388,6 +390,7 @@ ${projectContext.trim() ? authorBlock(fence, projectContext.trim()) : '（无）
       sourceId: 'foreshadow',
     }
   } catch (e) {
+    if (isPromptedNimiGateError(e)) throw e
     if (isCancelled(e)) return one('cancelled', 'cancelled')
     return one('failed', e instanceof Error ? e.message.slice(0, 80) : 'unknown')
   }

@@ -33,6 +33,7 @@ import WelcomeAISetup from '@/components/app/WelcomeAISetup'
 import { GenrePackSelect } from '@/components/creative/GenrePackSelect'
 import { DEFAULT_PACK, type GenrePack } from '@/lib/schemaTemplates/index'
 import { PROJECT_PRESETS, presetOf, presetProjectSpec, type PresetId } from '@/lib/app/projectPresets'
+import { isNimiMode } from '@/lib/nimi/mode'
 
 type Choice = 'new' | 'demo' | 'import'
 
@@ -181,7 +182,7 @@ export default function WelcomeWizard({ onDone }: Props) {
                 <input
                   value={bookName}
                   onChange={e => setBookName(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) setStep('ai') }}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { if (isNimiMode()) void createAndOpen(); else setStep('ai') } }}
                   placeholder="给这本书起个名字，之后随时能改；留空也可以，进去再填"
                   autoFocus
                   className="w-full text-13"
@@ -234,10 +235,10 @@ export default function WelcomeWizard({ onDone }: Props) {
                 size="md"
                 className="ml-auto"
                 disabled={busy}
-                onClick={() => { if (choice === 'import') fileRef.current?.click(); else setStep('ai') }}
+                onClick={() => { if (choice === 'import') fileRef.current?.click(); else if (isNimiMode()) void createAndOpen(); else setStep('ai') }}
               >
                 {busy && <Loader2 size={13} className="animate-spin" />}
-                {choice === 'import' ? '选择备份文件' : '下一步'}
+                {choice === 'import' ? '选择备份文件' : isNimiMode() ? '进入创作工作台' : '下一步'}
                 {choice !== 'import' && !busy && <ArrowRight size={13} />}
               </Button>
             </div>

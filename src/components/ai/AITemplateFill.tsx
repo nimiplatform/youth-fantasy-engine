@@ -33,6 +33,7 @@ import { aiChatJson, aiCompleteTemplate, buildWorldContext, WORLD_CONTEXT_GROUPS
 import { prepareDraftMaterial, type DraftSource } from '@/lib/editor/draftMaterial'
 import { deriveTopics, filledToText, type InterviewSpec } from '@/lib/creative/interview'
 import { loadFreeDraft, saveFreeDraft } from '@/lib/editor/freeDraft'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import { isInternalFieldKey } from '@/lib/world/worldSets'
 import { DEFAULT_SEARCH_SETTINGS, webSearchWithoutLease } from '@/lib/ai/webSearch'
 import { RefsField, SearchPlanLine, DraftSourceLine, useSearchSettings } from '@/components/editor/DraftBits'
@@ -331,7 +332,7 @@ export default function AITemplateFill({
       setResult(r.values)
       setAiFilled(r.aiFilled)
     } catch (e) {
-      if (!current()) return
+      if (!current() || isPromptedNimiGateError(e)) return
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)

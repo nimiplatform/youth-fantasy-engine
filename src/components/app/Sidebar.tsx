@@ -40,6 +40,8 @@ import { isDemoProjectName } from '@/lib/constants'
 // 3.9.1 · 投稿广场未读角标（模块级 badgeStore，只有新稿才算数字；侧栏只要"有无"）
 import NavBadge from '@/components/common/NavBadge'
 import { useCommunityBadge } from '@/components/community/useCommunityBadge'
+import NimiDataBar from '@/components/nimi/NimiDataBar'
+import { isNimiMode } from '@/lib/nimi/mode'
 
 const GROUP_ICONS: Record<string, React.ReactNode> = {
   '工作面板': <LayoutDashboard size={15} />,
@@ -312,11 +314,17 @@ export default function Sidebar({ activeTab, onNavigate, focusGroup, navMode = '
         <DensityControl inline />
         </div>
       </div>
-      {DESKTOP && <DesktopDataBar />}
-      {WEB ? (GUEST || WEB_ACCOUNT_LOCAL ? <GuestDataBar /> : <WebDataBar />) : PORTABLE && <PortableDataBar />}
-      {CLOUD_FILE_SYNC && <CloudFileSyncBar variant="sidebar" />}
-      {DESKTOP && <DesktopCloudAccount />}
-      {DESKTOP && <CloudSyncPanel inline />}
+      {isNimiMode() ? (
+        <NimiDataBar />
+      ) : (
+        <>
+          {DESKTOP && <DesktopDataBar />}
+          {WEB ? (GUEST || WEB_ACCOUNT_LOCAL ? <GuestDataBar /> : <WebDataBar />) : PORTABLE && <PortableDataBar />}
+          {CLOUD_FILE_SYNC && <CloudFileSyncBar variant="sidebar" />}
+          {DESKTOP && <DesktopCloudAccount />}
+          {DESKTOP && <CloudSyncPanel inline />}
+        </>
+      )}
       <Button variant="secondary" size="xs" onClick={onPageGuide}
         disabled={!onPageGuide}
         className="w-full !justify-start gap-1.5"

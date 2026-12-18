@@ -14,6 +14,7 @@ import {
 import { TABS_PART1 } from '@/lib/schemaTabs/part1'
 import { TABS_PART2 } from '@/lib/schemaTabs/part2'
 import { TABS_PART3 } from '@/lib/schemaTabs/part3'
+import { isNimiMode } from '@/lib/nimi/mode'
 import type { GenrePack } from '@/lib/schemaTemplates/index'
 
 /** 🔴 门面纪律：显式再导出，**禁用 `export *`**（会把内部实现一起暴露出去） */
@@ -313,6 +314,7 @@ export function forcedByDeps(enabled: Set<string>): Set<string> {
 
 /** 判断某功能（页签 / 编辑器）在指定可见性上下文下是否可见（启用） */
 export function tabVisible(tabId: string, ctx: VisCtx): boolean {
+  if (tabId === 'community' && isNimiMode()) return false
   // 卷台账（chapter-vol-*）跟随「章节总表」的可见性：自定义项目里启用了章节总表即显示各卷子表
   if (isVolumeLedgerTab(tabId)) tabId = 'chapter-master'
   // 🔴 完整项目：**全部页签一律显示**（2.7.2 主人定案）。

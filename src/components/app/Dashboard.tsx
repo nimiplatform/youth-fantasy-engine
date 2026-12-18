@@ -28,6 +28,7 @@ import { countWords } from '@/lib/editor/textStats'
 import { buildChapterContextIndex, type ChapterContextBrief } from '@/lib/app/chapterBoardContext'
 // 2.9.1 · E 档：把「检查工具 → 全书结构配比」的结论接到主面板（模板来源与创意写作共用同一份会话输入）
 import { hydrateCreativeSession, useCreativeSession } from '@/lib/creative/creativeSession'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 import { getStoryTemplate } from '@/lib/outline/storyStructures'
 import { buildChapterShares, alignBeats, PACE_MIN_CHAPTERS } from '@/lib/outline/structurePace'
 import WritingWorkflow from '@/components/app/WritingWorkflow'
@@ -222,6 +223,7 @@ export default function Dashboard({ onNavigate, projectId, projectName, onExport
       })
       setDiag(r)
     } catch (e) {
+      if (isPromptedNimiGateError(e)) return
       setDiagError(e instanceof Error ? e.message : String(e))
     } finally {
       setDiagLoading(false)

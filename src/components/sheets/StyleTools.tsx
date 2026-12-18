@@ -28,6 +28,7 @@ import {
 } from '@/lib/forms/styleIO'
 import type { StyleDiffItem } from '@/lib/forms/styleIO'
 import type { Chapter, TabDef } from '@/lib/types'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 interface Props {
   tab: TabDef
@@ -136,7 +137,7 @@ export default function StyleTools({ tab, readData, applyValues }: Props) {
       // 默认勾选"确实会改动草稿"的条目；与现有值一字不差的默认不选（免得白点）
       setPicked(new Set(list.filter(s => String(cur[s.key] ?? '') !== s.value).map(s => s.key)))
     } catch (e) {
-      if (run !== runRef.current) return
+      if (run !== runRef.current || isPromptedNimiGateError(e)) return
       setError(`反推失败：${(e as Error)?.message || '未知原因'}。这次没有改任何内容，可以直接重试。`)
     } finally {
       if (run === runRef.current) { setLoading(false); abortRef.current = null }

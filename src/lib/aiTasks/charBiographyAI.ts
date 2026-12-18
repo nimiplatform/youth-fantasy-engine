@@ -17,6 +17,7 @@ import { acpJsonInstruction } from '@/lib/agentHost/acpStructured'
 import { isAcpCancelled } from '@/lib/agentHost/acpGate'
 import type { TaskResult } from '@/lib/revision/revisionTypes'
 import type { BioNodeTag } from '@/lib/settings/charBiography'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 let BIO_EXTRACT_SYS = `你是长篇小说「角色小传整理」助理。请从作者提供的章节正文中，为指定角色抽取「真正具有生平里程碑意义的重要节点事件」。
 
@@ -90,6 +91,7 @@ export interface ExtractBioNodesResult {
   outcome: 'completed' | 'invalid' | 'cancelled' | 'failed'
   nodes: ExtractedBioNode[]
   error?: string
+  prompted?: boolean
 }
 
 /** 从选定章节正文中抽取指定角色的重要节点候选 */
@@ -141,6 +143,7 @@ ${chapterBlocks}
     }
     return { outcome: 'completed', nodes: parsed.data }
   } catch (e) {
+    if (isPromptedNimiGateError(e)) return { outcome: 'cancelled', nodes: [], prompted: true }
     if (isCancelled(e) || isAcpCancelled(e)) return { outcome: 'cancelled', nodes: [] }
     return { outcome: 'failed', nodes: [], error: e instanceof Error ? e.message : String(e) }
   }
@@ -160,6 +163,7 @@ export interface ComposeBiographyResult {
   outcome: 'completed' | 'cancelled' | 'failed'
   text: string
   error?: string
+  prompted?: boolean
 }
 
 /** 根据设定与重要节点生成人物小传初稿或续写段落 */
@@ -211,6 +215,7 @@ ${authorBlock(fence, req.existingProse.trim() || '（空）')}
     }
     return { outcome: 'completed', text: text.trim() }
   } catch (e) {
+    if (isPromptedNimiGateError(e)) return { outcome: 'cancelled', text: '', prompted: true }
     if (isCancelled(e) || isAcpCancelled(e)) return { outcome: 'cancelled', text: '' }
     return { outcome: 'failed', text: '', error: e instanceof Error ? e.message : String(e) }
   }

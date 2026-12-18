@@ -18,6 +18,7 @@ import type { AIProvider } from '@/lib/aiCore/core'
 import { WEB } from '@/lib/app/platform'
 // 3.4.3：API 与 Agent 互斥 —— 旁路模型请求同样必须持有 API 模式租约
 import { withApiModeLease } from '@/lib/agentHost/modeBridge'
+import { isPromptedNimiGateError } from '@/lib/nimi/runtime'
 
 /** A fetch failure does not reveal whether the service or the browser blocked it. */
 export function withWebLocalConnectionHint(message: string, web = WEB): string {
@@ -55,7 +56,7 @@ export class AICancelled extends Error {
   }
 }
 export function isCancelled(e: unknown): boolean {
-  return e instanceof Error && e.name === 'AICancelled'
+  return (e instanceof Error && e.name === 'AICancelled') || isPromptedNimiGateError(e)
 }
 
 /**
