@@ -296,6 +296,72 @@ async function run() {
     ok('NimiHostLayer 仅在瞬时异常或待确认草稿导入时渲染顶栏',
       transientHostHtml.includes('data-nimi-host-banners')
       && transientHostHtml.includes('导入到当前书库'))
+
+    // 8c. P3 regression: NimiHostLayer trims duplicate platform connection/revocation chrome
+    //     while preserving App-owned data warnings (disconnected-dirty, commit error, conflict).
+    patchNimiRuntimeState({
+      active: true,
+      connectionMode: 'revoked',
+      pendingGuestImport: null,
+      conflictMessage: null,
+      uncommittedDraft: false,
+      lastCommitError: null,
+    })
+    const revokedHostHtml = renderToStaticMarkup(
+      createElement(NimiHostLayer, { onLibraryChanged: noop, onSessionCleared: noop }),
+    )
+    ok('NimiHostLayer 在 revoked 态不再渲染重复平台授权撤销横幅（由 <nimi-shell> 承载）',
+      revokedHostHtml === '')
+
+    patchNimiRuntimeState({
+      active: true,
+      connectionMode: 'disconnected-dirty',
+      pendingGuestImport: null,
+      conflictMessage: null,
+      uncommittedDraft: true,
+      lastCommitError: '当前有未提交的本地修改暂留在内存中，恢复连接后会自动继续提交；也可先导出本地备份。',
+    })
+    const disconnectedDirtyHtml = renderToStaticMarkup(
+      createElement(NimiHostLayer, { onLibraryChanged: noop, onSessionCleared: noop }),
+    )
+    ok('NimiHostLayer 在 disconnected-dirty 态保留未提交数据警告且不含重复平台重连按钮',
+      disconnectedDirtyHtml.includes('存在未提交草稿')
+      && !disconnectedDirtyHtml.includes('重新连接 Nimi PC')
+      && !disconnectedDirtyHtml.includes('重试提交'))
+
+    patchNimiRuntimeState({
+      active: true,
+      connectionMode: 'connected',
+      pendingGuestImport: null,
+      conflictMessage: null,
+      uncommittedDraft: true,
+      lastCommitError: '写入托管书库超时',
+    })
+    const commitErrorHtml = renderToStaticMarkup(
+      createElement(NimiHostLayer, { onLibraryChanged: noop, onSessionCleared: noop }),
+    )
+    ok('NimiHostLayer 在已连接提交失败态保留业务保存失败警告与重试提交按钮',
+      commitErrorHtml.includes('存在未提交草稿')
+      && commitErrorHtml.includes('写入托管书库超时')
+      && commitErrorHtml.includes('重试提交')
+      && !commitErrorHtml.includes('重新连接 Nimi PC'))
+
+    patchNimiRuntimeState({
+      active: true,
+      connectionMode: 'connected',
+      pendingGuestImport: null,
+      conflictMessage: '远端书库版本较新',
+      uncommittedDraft: true,
+      lastCommitError: '远端书库版本较新',
+    })
+    const conflictHostHtml = renderToStaticMarkup(
+      createElement(NimiHostLayer, { onLibraryChanged: noop, onSessionCleared: noop }),
+    )
+    ok('NimiHostLayer 在冲突态保留版本冲突处理条',
+      conflictHostHtml.includes('托管书库版本冲突')
+      && conflictHostHtml.includes('载入远端已提交版')
+      && conflictHostHtml.includes('保留本地并提交'))
+
     resetNimiRuntimeForTests()
 
     const guardedCallers = [

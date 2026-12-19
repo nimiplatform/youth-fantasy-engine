@@ -276,6 +276,7 @@ export interface NimiManagedStore {
   readonly vecBackend: VecBackend
   hydrate(): Promise<void>
   flush(): Promise<void>
+  rebindScope(nextScope: NimiAppScope): void
   reloadCommitted(): Promise<void>
   resolveConflictKeepLocal(): Promise<void>
   getStatus(): NimiManagedStoreStatus
@@ -303,11 +304,12 @@ function vecFromStored(row: StoredVecRow): VecRow {
 }
 
 export function createNimiManagedStore(
-  scope: NimiAppScope,
+  initialScope: NimiAppScope,
   options: CreateNimiManagedStoreOptions = {},
 ): NimiManagedStore {
   const debounceMs = options.debounceMs ?? 300
   const largeRecordThreshold = options.largeRecordThresholdBytes ?? LARGE_RECORD_BYTES
+  let currentScope = initialScope
 
   const stores = new Map<string, Map<string, Record<string, unknown>>>()
   const secondaryIndexes = new Map<string, Map<string, Map<string, Set<string>>>>()
@@ -329,6 +331,7 @@ export function createNimiManagedStore(
   let disposed = false
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let inFlightFlush: Promise<void> | null = null
+  let inFlightScope: NimiAppScope | null = null
   let flushAgainRequested = false
 
   const initEmptyTables = () => {
@@ -367,11 +370,11 @@ export function createNimiManagedStore(
     }
   }
 
-  const assertWritable = () => {
+  const assertWritable = (targetScope: NimiAppScope = currentScope) => {
     if (disposed) {
       throw new Error('Nimi 托管书库会话已关闭，本次写入已阻止。')
     }
-    if (scope.signal.aborted) {
+    if (targetScope.signal.aborted) {
       throw new Error('与 Nimi PC 的连接已断开，本次写入尚未保存到托管书库。')
     }
   }
@@ -507,14 +510,14 @@ export function createNimiManagedStore(
     notifyStatus()
   }
 
-  const uploadBlob = async (bytes: Uint8Array): Promise<NimiAssetRef> => {
+  const uploadBlob = async (bytes: Uint8Array, client: NimiAppRuntimeClient): Promise<NimiAssetRef> => {
     const hex = await computeSha256Hex(bytes)
     const sha256 = `sha256:${hex}`
     const blobPath = `blobs/${hex}.json`
     if (uploadedBlobShas.has(sha256)) {
       return { path: blobPath, sha256, sizeBytes: bytes.byteLength }
     }
-    const record = await scope.client.storage.assets.write({
+    const record = await client.storage.assets.write({
       relativePath: blobPath,
       body: bytes,
       mediaType: 'application/json',
@@ -551,6 +554,7 @@ export function createNimiManagedStore(
 
   const buildStoreShardsForScope = async (
     targetScope: string,
+    client: NimiAppRuntimeClient,
   ): Promise<Record<string, NimiAssetRef>> => {
     const grouped = collectScopeRows(targetScope)
     const shardRefs: Record<string, NimiAssetRef> = {}
@@ -561,7 +565,7 @@ export function createNimiManagedStore(
         const bytes = encodeJsonBytes(rec)
         const pk = primaryKeyOf(storeName, rec)
         if (ALWAYS_EXTERNAL_STORES.has(storeName) || bytes.byteLength > largeRecordThreshold) {
-          const ref = await uploadBlob(bytes)
+          const ref = await uploadBlob(bytes, client)
           externalRows.push({ pk, ref })
         } else {
           inlineRows.push(rec)
@@ -574,13 +578,14 @@ export function createNimiManagedStore(
         inlineRows,
         externalRows,
       }
-      shardRefs[storeName] = await uploadBlob(encodeJsonBytes(shard))
+      shardRefs[storeName] = await uploadBlob(encodeJsonBytes(shard), client)
     }
     return shardRefs
   }
 
   const executeFlushPass = async (): Promise<void> => {
-    assertWritable()
+    const flushScope = currentScope
+    assertWritable(flushScope)
     if (dirtyScopes.size === 0 && !uncommittedDraft) return
 
     const scopesToCommit = new Set(dirtyScopes)
@@ -603,8 +608,8 @@ export function createNimiManagedStore(
 
       const dirtyBookIds = [...scopesToCommit].filter(s => s !== GLOBAL_SCOPE)
       for (const pid of dirtyBookIds) {
-        assertWritable()
-        const shards = await buildStoreShardsForScope(pid)
+        assertWritable(flushScope)
+        const shards = await buildStoreShardsForScope(pid, flushScope.client)
         const hasData = Object.keys(shards).length > 0 || activeProjectIds.has(pid)
         if (!hasData) {
           delete nextBookEntries[pid]
@@ -627,7 +632,7 @@ export function createNimiManagedStore(
         let record: NimiLocalAppAssetRecord
         try {
           record = await writeConditionalAsset(
-            scope.client,
+            flushScope.client,
             manifestPath,
             encodeJsonBytes(bookManifest),
             expectedBookSha,
@@ -644,8 +649,8 @@ export function createNimiManagedStore(
         nextBookEntries[pid] = { manifestPath, sha256: record.sha256, updatedAt: now }
       }
 
-      assertWritable()
-      const globalShards = await buildStoreShardsForScope(GLOBAL_SCOPE)
+      assertWritable(flushScope)
+      const globalShards = await buildStoreShardsForScope(GLOBAL_SCOPE, flushScope.client)
       const nextRootRev = rootManifestRevision + 1
       const rootManifest: NimiLibraryManifest = {
         format: 'yfe.nimi-library-manifest/v1',
@@ -657,7 +662,7 @@ export function createNimiManagedStore(
       let rootRecord: NimiLocalAppAssetRecord
       try {
         rootRecord = await writeConditionalAsset(
-          scope.client,
+          flushScope.client,
           ROOT_MANIFEST_PATH,
           encodeJsonBytes(rootManifest),
           rootManifestSha256,
@@ -674,7 +679,7 @@ export function createNimiManagedStore(
 
       // Best-effort lightweight pointer JSON (always < 2 KiB, strictly inside storage quota).
       try {
-        await scope.client.storage.writeJson(STORAGE_POINTER_PATH, {
+        await flushScope.client.storage.writeJson(STORAGE_POINTER_PATH, {
           format: 'yfe.nimi-library-pointer/v1',
           manifestPath: ROOT_MANIFEST_PATH,
           manifestSha256: rootRecord.sha256,
@@ -732,7 +737,12 @@ export function createNimiManagedStore(
     }
     if (inFlightFlush) {
       flushAgainRequested = true
-      await inFlightFlush
+      const prevScope = inFlightScope
+      try {
+        await inFlightFlush
+      } catch (err) {
+        if (prevScope === currentScope) throw err
+      }
       if (dirtyScopes.size > 0 || uncommittedDraft) {
         return flush()
       }
@@ -741,6 +751,7 @@ export function createNimiManagedStore(
     const run = (async () => {
       do {
         flushAgainRequested = false
+        inFlightScope = currentScope
         await executeFlushPass()
       } while (flushAgainRequested && !disposed && (dirtyScopes.size > 0 || uncommittedDraft))
     })()
@@ -748,13 +759,37 @@ export function createNimiManagedStore(
     try {
       await run
     } finally {
-      if (inFlightFlush === run) inFlightFlush = null
+      if (inFlightFlush === run) {
+        inFlightFlush = null
+        inFlightScope = null
+      }
     }
   }
 
-  const loadShardIntoMemory = async (ref: NimiAssetRef): Promise<void> => {
+  const rebindScope = (nextScope: NimiAppScope): void => {
+    if (disposed) {
+      throw new Error('Nimi 托管书库会话已关闭，无法重绑连接。')
+    }
+    if (nextScope.viewKey !== currentScope.viewKey) {
+      throw new Error('Nimi 托管书库禁止跨账号重绑连接。')
+    }
+    if (nextScope.signal.aborted) {
+      throw new Error('新的 Nimi PC 连接已断开，无法重绑。')
+    }
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    currentScope = nextScope
+    if (!conflictMessage) {
+      lastCommitError = null
+    }
+    notifyStatus()
+  }
+
+  const loadShardIntoMemory = async (ref: NimiAssetRef, client: NimiAppRuntimeClient): Promise<void> => {
     uploadedBlobShas.add(ref.sha256)
-    const { bytes } = await readAssetBytes(scope.client, ref.path)
+    const { bytes } = await readAssetBytes(client, ref.path)
     const shard = decodeJsonObject<StoredShardPayload>(bytes)
     const storeName = shard.store
     const table = ensureStore(storeName)
@@ -767,7 +802,7 @@ export function createNimiManagedStore(
     }
     for (const ext of shard.externalRows ?? []) {
       uploadedBlobShas.add(ext.ref.sha256)
-      const extData = await readAssetBytes(scope.client, ext.ref.path)
+      const extData = await readAssetBytes(client, ext.ref.path)
       const row = decodeJsonObject<Record<string, unknown>>(extData.bytes)
       const pk = primaryKeyOf(storeName, row) || ext.pk
       if (!pk) continue
@@ -777,8 +812,9 @@ export function createNimiManagedStore(
   }
 
   const hydrate = async (): Promise<void> => {
-    assertWritable()
-    const stat = await statAssetOrNull(scope.client, ROOT_MANIFEST_PATH)
+    const hydrateScope = currentScope
+    assertWritable(hydrateScope)
+    const stat = await statAssetOrNull(hydrateScope.client, ROOT_MANIFEST_PATH)
     initEmptyTables()
     uploadedBlobShas.clear()
     bookManifestShas.clear()
@@ -797,25 +833,25 @@ export function createNimiManagedStore(
       return
     }
 
-    const rootData = await readAssetBytes(scope.client, ROOT_MANIFEST_PATH)
+    const rootData = await readAssetBytes(hydrateScope.client, ROOT_MANIFEST_PATH)
     const rootManifest = decodeJsonObject<NimiLibraryManifest>(rootData.bytes)
     rootManifestSha256 = rootData.asset.sha256 || stat.sha256
     rootManifestRevision = rootManifest.revision ?? 0
 
     for (const ref of Object.values(rootManifest.globalStores ?? {})) {
-      await loadShardIntoMemory(ref)
+      await loadShardIntoMemory(ref, hydrateScope.client)
     }
 
     for (const [pid, entry] of Object.entries(rootManifest.books ?? {})) {
-      const bookStat = await statAssetOrNull(scope.client, entry.manifestPath)
+      const bookStat = await statAssetOrNull(hydrateScope.client, entry.manifestPath)
       if (!bookStat) continue
-      const bookData = await readAssetBytes(scope.client, entry.manifestPath)
+      const bookData = await readAssetBytes(hydrateScope.client, entry.manifestPath)
       const bookManifest = decodeJsonObject<NimiBookManifest>(bookData.bytes)
       bookManifestPaths.set(pid, entry.manifestPath)
       bookManifestShas.set(pid, bookData.asset.sha256 || bookStat.sha256)
       bookManifestRevs.set(pid, bookManifest.revision ?? 0)
       for (const ref of Object.values(bookManifest.stores ?? {})) {
-        await loadShardIntoMemory(ref)
+        await loadShardIntoMemory(ref, hydrateScope.client)
       }
     }
 
@@ -824,15 +860,16 @@ export function createNimiManagedStore(
   }
 
   const resolveConflictKeepLocal = async (): Promise<void> => {
-    assertWritable()
-    const stat = await statAssetOrNull(scope.client, ROOT_MANIFEST_PATH)
+    const resolveScope = currentScope
+    assertWritable(resolveScope)
+    const stat = await statAssetOrNull(resolveScope.client, ROOT_MANIFEST_PATH)
     if (stat) {
-      const rootData = await readAssetBytes(scope.client, ROOT_MANIFEST_PATH)
+      const rootData = await readAssetBytes(resolveScope.client, ROOT_MANIFEST_PATH)
       const remoteRoot = decodeJsonObject<NimiLibraryManifest>(rootData.bytes)
       rootManifestSha256 = rootData.asset.sha256 || stat.sha256
       rootManifestRevision = Math.max(rootManifestRevision, remoteRoot.revision ?? 0)
       for (const [pid, entry] of Object.entries(remoteRoot.books ?? {})) {
-        const bStat = await statAssetOrNull(scope.client, entry.manifestPath)
+        const bStat = await statAssetOrNull(resolveScope.client, entry.manifestPath)
         if (bStat) {
           bookManifestPaths.set(pid, entry.manifestPath)
           bookManifestShas.set(pid, bStat.sha256)
@@ -1058,6 +1095,7 @@ export function createNimiManagedStore(
     vecBackend,
     hydrate,
     flush,
+    rebindScope,
     reloadCommitted: hydrate,
     resolveConflictKeepLocal,
     getStatus: currentStatus,

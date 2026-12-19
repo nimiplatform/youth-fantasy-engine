@@ -115,6 +115,9 @@ function purgePrivateAccountState(mode: 'guest' | 'revoked'): void {
 }
 
 export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: string): Promise<void> {
+  if (scope.signal.aborted) {
+    return
+  }
   // Idempotent guard: re-receiving the exact same live scope & viewKey must NEVER
   // dispose activeManaged or discard pending debounced commits!
   if (
@@ -135,17 +138,67 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
     // Switching from Account A -> Account B: wipe Account A private state first.
     purgePrivateAccountState('guest')
   } else if (activeManaged) {
-    // Reconnecting to same viewKey with a new scope instance:
-    // if the previous scope is still alive and has pending local commits, try flushing first;
-    // if it was aborted by a genuine disconnect, never flush against the dead scope — re-hydrate
-    // strictly what was committed in Runtime.
-    if (activeScope && !activeScope.signal.aborted && activeManaged.getStatus().uncommittedDraft) {
+    const prevStatus = activeManaged.getStatus()
+    if (activeViewKey === viewKey && (prevStatus.uncommittedDraft || prevStatus.dirtyCount > 0)) {
+      // Same-identity reconnect with uncommitted in-memory edits:
+      // preserve tables, dirty scopes, and CAS metadata by rebinding the new live scope
+      // instead of disposing and wiping local edits, then flush against Runtime.
+      const managed = activeManaged
+      managed.rebindScope(scope)
+      activeScope = scope
+      activeViewKey = viewKey
+      setStoreOps(managed.storeOps)
+      setKbBackend(managed.kbBackend)
+      setVecBackend(managed.vecBackend)
+
+      const rebound = managed.getStatus()
+      patchNimiRuntimeState({
+        connectionMode: 'connected',
+        scope,
+        viewKey,
+        dirtyCount: rebound.dirtyCount,
+        committing: rebound.committing,
+        uncommittedDraft: rebound.uncommittedDraft,
+        lastCommitError: rebound.lastCommitError,
+        lastCommittedAt: rebound.lastCommittedAt,
+        conflictMessage: rebound.conflictMessage,
+      })
+
       try {
-        await activeManaged.flush()
+        await managed.flush()
       } catch {
-        /* Re-hydration below will verify strictly committed state. */
+        /* Flush errors (including CAS conflicts) stay recorded in managed status & runtime state. */
       }
-      if (epoch !== lifecycleEpoch || scope.signal.aborted) return
+      if (epoch !== lifecycleEpoch || scope.signal.aborted || activeManaged !== managed) return
+
+      let pendingImport = null
+      if (!resolvedImportViewKeys.has(viewKey)) {
+        const guestSummary = await inspectGuestDrafts(guestStore)
+        if (epoch !== lifecycleEpoch || activeManaged !== managed) return
+        if (guestSummary.count > 0) {
+          pendingImport = {
+            viewKey,
+            projectCount: guestSummary.count,
+            projectNames: guestSummary.names,
+          }
+        }
+      }
+
+      const st = managed.getStatus()
+      patchNimiRuntimeState({
+        connectionMode: 'connected',
+        scope,
+        viewKey,
+        dirtyCount: st.dirtyCount,
+        committing: st.committing,
+        uncommittedDraft: st.uncommittedDraft,
+        lastCommitError: st.lastCommitError,
+        lastCommittedAt: st.lastCommittedAt,
+        conflictMessage: st.conflictMessage,
+        pendingGuestImport: pendingImport,
+      })
+      dispatchWindowEvent(NIMI_LIBRARY_CHANGED_EVENT)
+      return
     }
     activeManaged.dispose()
     activeManaged = null
@@ -232,7 +285,7 @@ export function handleNimiScopeDisconnected(info: { readonly manual: boolean; re
       scope: null,
       connectionMode: 'disconnected-dirty',
       uncommittedDraft: true,
-      lastCommitError: '与 Nimi PC 的连接已断开，当前有未提交的本地修改，尚未保存到托管书库。',
+      lastCommitError: '当前有未提交的本地修改暂留在内存中，恢复连接后会自动继续提交；也可先导出本地备份。',
     })
   } else {
     patchNimiRuntimeState({
@@ -326,7 +379,7 @@ export function deferGuestDraftImport(): void {
  * - 已连接时立即执行原子提交 flush。
  */
 export async function syncOrConnectNimiLibrary(): Promise<{ readonly synced: boolean }> {
-  if (activeManaged) {
+  if (activeManaged && activeScope && !activeScope.signal.aborted) {
     await activeManaged.flush()
     return { synced: true }
   }
@@ -334,7 +387,7 @@ export async function syncOrConnectNimiLibrary(): Promise<{ readonly synced: boo
     feature: '同步与保存作品到 Nimi PC 托管书库',
     action: 'storage',
   })
-  if (!activeManaged || activeViewKey !== scope.viewKey) {
+  if (!activeManaged || activeViewKey !== scope.viewKey || activeScope !== scope) {
     await handleNimiScopeConnected(scope, scope.viewKey)
   }
   const current = getActiveNimiManagedStore()

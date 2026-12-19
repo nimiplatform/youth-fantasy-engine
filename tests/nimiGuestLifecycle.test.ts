@@ -11,10 +11,12 @@ import {
 import {
   configureNimiGuestLifecycleForTests,
   discardGuestDrafts,
+  getActiveNimiManagedStore,
   handleNimiScopeConnected,
   handleNimiScopeDisconnected,
   handleNimiScopeRevoked,
   importGuestDraftsToNimi,
+  resolveNimiConflictKeepLocal,
 } from '@/lib/nimi/guestLifecycle'
 import { createNimiManagedStore } from '@/lib/nimi/managedStoreOps'
 import { resetTaskCenter, startTask, tasksSnapshot } from '@/lib/ai/aiTaskCenter'
@@ -71,8 +73,7 @@ function makeFreshMemoryStore(): StoreOps {
   }
 }
 
-function makeIsolatedScope(viewKey: string): NimiAppScope {
-  const controller = new AbortController()
+function makeAccountRuntime(viewKey: string) {
   const docs = new Map<string, string>()
   const assets = new Map<string, { bytes: Uint8Array; record: NimiLocalAppAssetRecord }>()
 
@@ -80,75 +81,109 @@ function makeIsolatedScope(viewKey: string): NimiAppScope {
     reasonCode: 'APP_STORAGE_ENTRY_NOT_FOUND',
   })
 
-  const client = {
-    storage: {
-      async readJson(p: string) {
-        const raw = docs.get(p)
-        if (raw === undefined) throw makeNotFound(p)
-        return JSON.parse(raw)
+  const createScope = () => {
+    const controller = new AbortController()
+    const client = {
+      storage: {
+        async readJson(p: string) {
+          if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+          const raw = docs.get(p)
+          if (raw === undefined) throw makeNotFound(p)
+          return JSON.parse(raw)
+        },
+        async writeJson(p: string, v: unknown) {
+          if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+          docs.set(p, JSON.stringify(v))
+        },
+        async removeJson(p: string) {
+          if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+          docs.delete(p)
+        },
+        assets: {
+          async stat(p: string) {
+            if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+            const entry = assets.get(p)
+            if (!entry) throw makeNotFound(p)
+            return entry.record
+          },
+          async list() {
+            if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+            return { assets: [...assets.values()].map(v => v.record), nextCursor: undefined }
+          },
+          async write(input: { relativePath: string; body: Uint8Array; mediaType?: string; overwrite?: boolean; expectedSha256?: string }) {
+            if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+            if (input.expectedSha256 && input.overwrite) throw new Error('invalid overwrite + expectedSha256')
+            const existing = assets.get(input.relativePath)
+            if (input.expectedSha256 && (!existing || existing.record.sha256 !== input.expectedSha256)) {
+              throw new Error('ASSET_CONFLICT')
+            }
+            if (!input.expectedSha256 && input.overwrite === false && existing) {
+              throw new Error('ASSET_ALREADY_EXISTS')
+            }
+            const bytes = new Uint8Array(input.body)
+            const sha256 = `sha256:${crypto.createHash('sha256').update(bytes).digest('hex')}`
+            const now = new Date().toISOString()
+            const record: NimiLocalAppAssetRecord = {
+              relativePath: input.relativePath,
+              mediaType: input.mediaType ?? 'application/json',
+              sizeBytes: bytes.byteLength,
+              sha256,
+              createdAt: existing?.record.createdAt ?? now,
+              updatedAt: now,
+            }
+            assets.set(input.relativePath, { bytes, record })
+            return record
+          },
+          async read(input: { relativePath: string }) {
+            if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+            const entry = assets.get(input.relativePath)
+            if (!entry) throw makeNotFound(input.relativePath)
+            return {
+              asset: entry.record,
+              range: { offset: 0, length: entry.bytes.byteLength, totalSize: entry.bytes.byteLength },
+              body: (async function* () {
+                yield new Uint8Array(entry.bytes)
+              })(),
+            }
+          },
+          async remove(p: string) {
+            if (controller.signal.aborted) throw new Error('SCOPE_ABORTED')
+            assets.delete(p)
+          },
+        },
       },
-      async writeJson(p: string, v: unknown) {
-        docs.set(p, JSON.stringify(v))
-      },
-      async removeJson(p: string) {
-        docs.delete(p)
-      },
-      assets: {
-        async stat(p: string) {
-          const entry = assets.get(p)
-          if (!entry) throw makeNotFound(p)
-          return entry.record
-        },
-        async list() {
-          return { assets: [...assets.values()].map(v => v.record), nextCursor: undefined }
-        },
-        async write(input: { relativePath: string; body: Uint8Array; mediaType?: string; overwrite?: boolean; expectedSha256?: string }) {
-          if (input.expectedSha256 && input.overwrite) throw new Error('invalid overwrite + expectedSha256')
-          const existing = assets.get(input.relativePath)
-          if (input.expectedSha256 && (!existing || existing.record.sha256 !== input.expectedSha256)) {
-            throw new Error('ASSET_CONFLICT')
-          }
-          if (!input.expectedSha256 && input.overwrite === false && existing) {
-            throw new Error('ASSET_ALREADY_EXISTS')
-          }
-          const bytes = new Uint8Array(input.body)
-          const sha256 = `sha256:${crypto.createHash('sha256').update(bytes).digest('hex')}`
-          const now = new Date().toISOString()
-          const record: NimiLocalAppAssetRecord = {
-            relativePath: input.relativePath,
-            mediaType: input.mediaType ?? 'application/json',
-            sizeBytes: bytes.byteLength,
-            sha256,
-            createdAt: existing?.record.createdAt ?? now,
-            updatedAt: now,
-          }
-          assets.set(input.relativePath, { bytes, record })
-          return record
-        },
-        async read(input: { relativePath: string }) {
-          const entry = assets.get(input.relativePath)
-          if (!entry) throw makeNotFound(input.relativePath)
-          return {
-            asset: entry.record,
-            range: { offset: 0, length: entry.bytes.byteLength, totalSize: entry.bytes.byteLength },
-            body: (async function* () {
-              yield new Uint8Array(entry.bytes)
-            })(),
-          }
-        },
-        async remove(p: string) {
-          assets.delete(p)
-        },
-      },
-    },
-  } as unknown as NimiAppScope['client']
+    } as unknown as NimiAppScope['client']
 
-  return {
-    client,
-    features: { ai: true, storage: true, modelSettings: true } as unknown as NimiAppScope['features'],
-    signal: controller.signal,
-    viewKey,
+    const scope: NimiAppScope = {
+      client,
+      features: { ai: true, storage: true, modelSettings: true } as unknown as NimiAppScope['features'],
+      signal: controller.signal,
+      viewKey,
+    }
+    return { scope, controller }
   }
+
+  const overwriteRemoteJson = (relativePath: string, value: unknown) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value))
+    const sha256 = `sha256:${crypto.createHash('sha256').update(bytes).digest('hex')}`
+    const now = new Date().toISOString()
+    const existing = assets.get(relativePath)
+    const record: NimiLocalAppAssetRecord = {
+      relativePath,
+      mediaType: 'application/json',
+      sizeBytes: bytes.byteLength,
+      sha256,
+      createdAt: existing?.record.createdAt ?? now,
+      updatedAt: now,
+    }
+    assets.set(relativePath, { bytes, record })
+  }
+
+  return { createScope, assets, overwriteRemoteJson }
+}
+
+function makeIsolatedScope(viewKey: string): NimiAppScope {
+  return makeAccountRuntime(viewKey).createScope().scope
 }
 
 async function run() {
@@ -414,6 +449,135 @@ async function run() {
     ok('清本地后冷重载从 Runtime 托管书库完整读回新建作品与章节',
       reloadedProjects.some(p => p.id === 'proj-track2' && p.name === '星海剑录Track2')
       && reloadedChapters.some(c => c.id === 'ch-track2-1' && c.content === '星海剑录正文落地测试'))
+
+    // 9. P1 regression: same-identity transient disconnect (scope aborted while uncommittedDraft === true)
+    //    followed by same-identity reconnect with a fresh scope MUST preserve uncommitted edits
+    //    and flush them to the new scope (while still detecting CAS conflicts & wiping on account switch).
+    configureNimiGuestLifecycleForTests({ guestOps: makeFreshMemoryStore(), guestKb: noopKb, guestVec: noopVec, debounceMs: 60_000 })
+    const runtimeE = makeAccountRuntime('acct-e')
+    const connE1 = runtimeE.createScope()
+    await handleNimiScopeConnected(connE1.scope, 'acct-e')
+
+    const baseProjectE: Project = {
+      id: 'proj-e-1',
+      name: '断线重连测试书',
+      intro: '初始简介',
+      createdAt: 5000,
+      updatedAt: 5000,
+      genre: '都市异能',
+      projectType: 'full',
+    }
+    const baseChapterE: Chapter = {
+      id: 'ch-e-1',
+      projectId: baseProjectE.id,
+      volumeId: 'vol-e-1',
+      order: 1,
+      title: '第1章 初始',
+      content: '已提交的初稿正文',
+      summary: '',
+      wordCount: 8,
+      status: '草稿',
+      createdAt: 5000,
+      updatedAt: 5000,
+    }
+    await ops.put('projects', baseProjectE)
+    await ops.put('chapters', baseChapterE)
+    await getActiveNimiManagedStore()!.flush()
+
+    // User edits the chapter while debounce is pending (uncommittedDraft === true).
+    await ops.put('chapters', {
+      ...baseChapterE,
+      content: '断线前刚写完的未提交关键剧情',
+      updatedAt: 5100,
+    })
+    ok('同账号断线前存在未提交编辑（uncommittedDraft=true）',
+      getNimiRuntimeSnapshot().uncommittedDraft === true)
+
+    // Transient disconnect aborts old scope while retaining webView.
+    connE1.controller.abort()
+    handleNimiScopeDisconnected({ manual: false, retained: true })
+    ok('瞬断后进入 disconnected-dirty 且未提交内容仍在内存',
+      getNimiRuntimeSnapshot().connectionMode === 'disconnected-dirty'
+      && (await ops.get<Chapter>('chapters', 'ch-e-1'))?.content === '断线前刚写完的未提交关键剧情')
+
+    // Same identity reconnects with a brand-new live scope -> must preserve & flush to new scope!
+    const connE2 = runtimeE.createScope()
+    await handleNimiScopeConnected(connE2.scope, 'acct-e')
+    const chAfterReconnect = await ops.get<Chapter>('chapters', 'ch-e-1')
+    const snapAfterReconnect = getNimiRuntimeSnapshot()
+    ok('同账号重连后保留未提交编辑并自动提交到新 scope（不清空）',
+      chAfterReconnect?.content === '断线前刚写完的未提交关键剧情'
+      && snapAfterReconnect.connectionMode === 'connected'
+      && snapAfterReconnect.uncommittedDraft === false
+      && snapAfterReconnect.dirtyCount === 0
+      && snapAfterReconnect.conflictMessage === null)
+
+    // Cold reload from Runtime storage verifies durable commit on the new scope!
+    const verifyE = createNimiManagedStore(connE2.scope, { debounceMs: 0 })
+    await verifyE.hydrate()
+    ok('同账号重连自动提交结果已持久落盘（冷重载可完整读回）',
+      (await verifyE.storeOps.get<Chapter>('chapters', 'ch-e-1'))?.content === '断线前刚写完的未提交关键剧情')
+    verifyE.dispose()
+
+    // CAS conflict guard: if remote changed while offline, rebind + flush MUST surface CAS conflict
+    // without wiping local uncommitted edits!
+    await ops.put('chapters', {
+      ...baseChapterE,
+      content: '离线期间冲突待解决的本地新稿',
+      updatedAt: 5200,
+    })
+    connE2.controller.abort()
+    handleNimiScopeDisconnected({ manual: false, retained: true })
+
+    // Simulate another device advancing the remote book manifest while this tab was disconnected.
+    const bookManifestPathE = 'books/b-proj-e-1/manifest.json'
+    const remoteBookRawE = JSON.parse(
+      new TextDecoder().decode(runtimeE.assets.get(bookManifestPathE)!.bytes),
+    ) as Record<string, unknown>
+    runtimeE.overwriteRemoteJson(bookManifestPathE, {
+      ...remoteBookRawE,
+      revision: 99,
+      updatedAt: 9999,
+    })
+
+    const connE3 = runtimeE.createScope()
+    await handleNimiScopeConnected(connE3.scope, 'acct-e')
+    const snapOnConflict = getNimiRuntimeSnapshot()
+    const localDuringConflict = await ops.get<Chapter>('chapters', 'ch-e-1')
+    ok('断线期间远端变更时重连仍触发 CAS 冲突且保留本地未提交修改',
+      snapOnConflict.connectionMode === 'connected'
+      && Boolean(snapOnConflict.conflictMessage)
+      && snapOnConflict.uncommittedDraft === true
+      && localDuringConflict?.content === '离线期间冲突待解决的本地新稿')
+
+    // User resolves conflict by keeping local -> persists cleanly!
+    await resolveNimiConflictKeepLocal()
+    const snapAfterResolve = getNimiRuntimeSnapshot()
+    ok('重连冲突后选择保留本地并提交可干净落盘',
+      snapAfterResolve.conflictMessage === null
+      && snapAfterResolve.uncommittedDraft === false)
+
+    // Fail-closed guard: rebindScope MUST reject cross-account scopes, and switching accounts
+    // from disconnected-dirty MUST still wipe Account E's uncommitted edits!
+    let crossRebindRejected = false
+    try {
+      getActiveNimiManagedStore()!.rebindScope(makeIsolatedScope('acct-f'))
+    } catch {
+      crossRebindRejected = true
+    }
+    ok('rebindScope 严格拒绝跨账号 viewKey 重绑', crossRebindRejected)
+
+    await ops.put('chapters', {
+      ...baseChapterE,
+      content: '账号E未提交私密草稿不可泄露给账号F',
+      updatedAt: 5300,
+    })
+    connE3.controller.abort()
+    handleNimiScopeDisconnected({ manual: false, retained: true })
+    await handleNimiScopeConnected(makeIsolatedScope('acct-f'), 'acct-f')
+    const acctFChapters = await ops.getAll<Chapter>('chapters')
+    ok('disconnected-dirty 状态下切换不同账号 F 仍彻底清空账号 E 未提交私密修改',
+      acctFChapters.length === 0 && getNimiRuntimeSnapshot().viewKey === 'acct-f')
   } finally {
     setNimiModeForTests(null)
     resetNimiRuntimeForTests()

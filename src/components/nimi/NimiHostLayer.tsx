@@ -6,7 +6,6 @@ import { isNimiMode } from '@/lib/nimi/mode'
 import {
   getNimiRuntimeSnapshot,
   isPromptedNimiGateError,
-  requireNimiRuntimeForAction,
   subscribeNimiRuntime,
 } from '@/lib/nimi/runtime'
 import {
@@ -55,9 +54,8 @@ export default function NimiHostLayer({ onLibraryChanged, onSessionCleared }: Pr
   const pendingImport = snap.active ? snap.pendingGuestImport : null
   const showDisconnectedDirty = snap.active && snap.connectionMode === 'disconnected-dirty'
   const showConflict = snap.active && Boolean(snap.conflictMessage)
-  const showRevoked = snap.active && snap.connectionMode === 'revoked'
   const showCommitError = snap.active && !showDisconnectedDirty && !showConflict && Boolean(snap.uncommittedDraft && snap.lastCommitError)
-  const hasBanner = Boolean(pendingImport || showDisconnectedDirty || showConflict || showRevoked || showCommitError)
+  const hasBanner = Boolean(pendingImport || showDisconnectedDirty || showConflict || showCommitError)
 
   useEffect(() => {
     const root = document.documentElement
@@ -109,21 +107,6 @@ export default function NimiHostLayer({ onLibraryChanged, onSessionCleared }: Pr
     try {
       await discardGuestDrafts()
       showToast('已清理未登录时的浏览器本地草稿', 'info')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleReconnect = async () => {
-    setBusy(true)
-    try {
-      await requireNimiRuntimeForAction({
-        feature: '重新连接 Nimi PC 托管书库',
-        action: 'storage',
-      })
-    } catch (err) {
-      if (isPromptedNimiGateError(err)) return
-      showToast(err instanceof Error ? err.message : String(err), 'error')
     } finally {
       setBusy(false)
     }
@@ -205,14 +188,16 @@ export default function NimiHostLayer({ onLibraryChanged, onSessionCleared }: Pr
           <div className="min-w-0 flex-1 text-12 text-ink-100">
             <div className="font-semibold text-danger">存在未提交草稿（尚未保存到 Nimi PC 托管书库）</div>
             <div className="text-11 text-ink-300">
-              {snap.lastCommitError || '连接中断期间的修改仅暂留在当前页面中，请重新连接后核对或导出本地备份。'}
+              {snap.lastCommitError || '当前修改暂留在内存中，恢复连接后会自动继续提交；也可先导出本地备份。'}
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Button variant="primary" size="xs" disabled={busy} onClick={() => { void (showDisconnectedDirty ? handleReconnect() : handleRetrySync()) }}>
-              {showDisconnectedDirty ? '重新连接 Nimi PC' : '重试提交'}
-            </Button>
-          </div>
+          {showCommitError && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button variant="primary" size="xs" disabled={busy} onClick={() => { void handleRetrySync() }}>
+                重试提交
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -231,19 +216,6 @@ export default function NimiHostLayer({ onLibraryChanged, onSessionCleared }: Pr
               保留本地并提交
             </Button>
           </div>
-        </div>
-      )}
-
-      {showRevoked && (
-        <div className="rounded-lg border border-amber/40 bg-amber/10 px-3.5 py-2 flex flex-wrap items-center gap-3">
-          <ShieldAlert size={15} className="text-amber shrink-0" />
-          <div className="min-w-0 flex-1 text-12 text-ink-100">
-            <div className="font-semibold text-amber">Nimi PC 连接授权已撤销</div>
-            <div className="text-11 text-ink-300">已中止运行中的 AI 任务并清空内存中的私密书库缓存，当前处于浏览器本地草稿模式。</div>
-          </div>
-          <Button variant="primary" size="xs" disabled={busy} onClick={() => { void handleReconnect() }}>
-            重新连接 Nimi PC
-          </Button>
         </div>
       )}
       </div>
