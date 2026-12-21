@@ -1,5 +1,11 @@
 import type { NimiAppScope } from '@nimiplatform/app-shell'
-import type { NimiAppRuntimeClient, NimiLocalAppAssetRecord } from '@nimiplatform/sdk/app'
+import {
+  isNimiStorageAlreadyExistsError as sdkIsNimiStorageAlreadyExistsError,
+  isNimiStorageConflictError as sdkIsNimiStorageConflictError,
+  isNimiStorageNotFoundError as sdkIsNimiStorageNotFoundError,
+  type NimiAppRuntimeClient,
+  type NimiLocalAppAssetRecord,
+} from '@nimiplatform/sdk/app'
 import type { StoreOps } from '@/lib/storage/storeOps'
 import { STORE_DEFS, STORE_NAMES, keyPathOf } from '@/lib/storage/schemaRegistry'
 import { stripSensitiveMeta } from '@/lib/storage/sensitiveMeta'
@@ -101,6 +107,9 @@ function normalizeRuntimeErrorCode(value: unknown): string {
 }
 
 function isRuntimeConflictLikeError(error: unknown): boolean {
+  if (sdkIsNimiStorageConflictError(error) || sdkIsNimiStorageAlreadyExistsError(error)) {
+    return true
+  }
   if (!error || typeof error !== 'object') return false
   const rec = error as { reasonCode?: unknown; code?: unknown; message?: unknown; status?: unknown }
   const text = `${String(rec.reasonCode ?? '')} ${String(rec.code ?? '')} ${String(rec.message ?? '')}`
@@ -120,6 +129,9 @@ function isRuntimeConflictLikeError(error: unknown): boolean {
 }
 
 function isAssetNotFoundError(error: unknown): boolean {
+  if (sdkIsNimiStorageNotFoundError(error)) {
+    return true
+  }
   if (!error || typeof error !== 'object') return false
   const rec = error as {
     reasonCode?: unknown
@@ -276,7 +288,7 @@ export interface NimiManagedStore {
   readonly vecBackend: VecBackend
   hydrate(): Promise<void>
   flush(): Promise<void>
-  rebindScope(nextScope: NimiAppScope): void
+  rebindScope(nextScope: NimiAppScope, nextViewKey?: string): void
   reloadCommitted(): Promise<void>
   resolveConflictKeepLocal(): Promise<void>
   getStatus(): NimiManagedStoreStatus
@@ -285,6 +297,7 @@ export interface NimiManagedStore {
 }
 
 export interface CreateNimiManagedStoreOptions {
+  readonly viewKey?: string
   readonly debounceMs?: number
   readonly largeRecordThresholdBytes?: number
   readonly onStatusChange?: (status: NimiManagedStoreStatus) => void
@@ -309,6 +322,7 @@ export function createNimiManagedStore(
 ): NimiManagedStore {
   const debounceMs = options.debounceMs ?? 300
   const largeRecordThreshold = options.largeRecordThresholdBytes ?? LARGE_RECORD_BYTES
+  const boundViewKey = options.viewKey || initialScope.viewKey
   let currentScope = initialScope
 
   const stores = new Map<string, Map<string, Record<string, unknown>>>()
@@ -766,11 +780,12 @@ export function createNimiManagedStore(
     }
   }
 
-  const rebindScope = (nextScope: NimiAppScope): void => {
+  const rebindScope = (nextScope: NimiAppScope, nextViewKey?: string): void => {
     if (disposed) {
       throw new Error('Nimi 托管书库会话已关闭，无法重绑连接。')
     }
-    if (nextScope.viewKey !== currentScope.viewKey) {
+    const candidateViewKey = nextViewKey || nextScope.viewKey
+    if (candidateViewKey !== boundViewKey) {
       throw new Error('Nimi 托管书库禁止跨账号重绑连接。')
     }
     if (nextScope.signal.aborted) {

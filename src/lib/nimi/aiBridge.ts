@@ -1,4 +1,4 @@
-import type { NimiAppScope } from '@nimiplatform/app-shell'
+import { isNimiSlotReady, type NimiAppScope } from '@nimiplatform/app-shell'
 import type { NimiJsonObject } from '@nimiplatform/sdk/contracts'
 import type { AIProvider, ChatMessage } from '@/lib/aiCore/core'
 import { AICancelled, AIRefusalError, stripThink } from '@/lib/aiCore/transport'
@@ -62,7 +62,7 @@ export function getNimiAiReadyInfo(slotId: NimiTextSlotId = 'writing'): { readon
   const snap = getNimiRuntimeSnapshot()
   if (!snap.active) return { ready: false, label: '' }
   const slot = getPassiveSlotState(slotId)
-  if (snap.connectionMode === 'connected' && slot?.modelName) {
+  if (snap.connectionMode === 'connected' && isNimiSlotReady(slot) && slot?.modelName) {
     return { ready: true, label: `Nimi · ${slot.modelName}` }
   }
   if (snap.connectionMode === 'connected') {
@@ -259,7 +259,7 @@ export function getNimiEmbedConfig(): {
   if (!isNimiMode()) return null
   const scope = getPassiveNimiScope()
   const slot = getPassiveSlotState('embedding')
-  if (!scope || !slot || slot.source === 'unset' || !slot.modelName) return null
+  if (!scope || !isNimiSlotReady(slot) || !slot?.modelName) return null
   return {
     type: 'openai',
     baseUrl: 'nimi://embedding',
@@ -273,8 +273,14 @@ export function getNimiEmbeddingStatus(): { readonly ready: boolean; readonly re
   if (!scope) {
     return { ready: false, reason: '未连接 Nimi PC（检索将自动使用关键词召回）', label: '' }
   }
-  if (!slot || slot.source === 'unset' || !slot.modelName) {
-    return { ready: false, reason: '未配置 Nimi 语义召回槽位（embedding），当前使用关键词召回', label: '' }
+  if (!isNimiSlotReady(slot) || !slot?.modelName) {
+    return {
+      ready: false,
+      reason: slot && slot.source !== 'unset'
+        ? 'Nimi 语义召回槽位（embedding）暂未就绪，当前使用关键词召回'
+        : '未配置 Nimi 语义召回槽位（embedding），当前使用关键词召回',
+      label: '',
+    }
   }
   return { ready: true, reason: '', label: `Nimi · ${slot.modelName}` }
 }
@@ -290,8 +296,8 @@ export async function embedViaNimiSlot(
     return { ok: false, error: '未连接 Nimi PC，语义检索已回退为关键词召回' }
   }
   const slot = getPassiveSlotState('embedding')
-  if (!slot || slot.source === 'unset') {
-    return { ok: false, error: '未配置 Nimi 语义召回槽位（embedding），已回退为关键词召回' }
+  if (!isNimiSlotReady(slot)) {
+    return { ok: false, error: 'Nimi 语义召回槽位（embedding）暂未就绪，已回退为关键词召回' }
   }
   const all: number[][] = []
   let dim = 0

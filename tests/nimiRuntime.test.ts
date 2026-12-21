@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server.browser'
+import NimiAISlotsPanel from '@/components/nimi/NimiAISlotsPanel'
 import NimiDataBar from '@/components/nimi/NimiDataBar'
 import NimiHostLayer from '@/components/nimi/NimiHostLayer'
 import { setNimiModeForTests, isNimiMode } from '@/lib/nimi/mode'
@@ -361,6 +362,37 @@ async function run() {
       conflictHostHtml.includes('托管书库版本冲突')
       && conflictHostHtml.includes('载入远端已提交版')
       && conflictHostHtml.includes('保留本地并提交'))
+
+    // 8d. App Shell 0.27 isNimiSlotReady regression in NimiAISlotsPanel.
+    patchNimiRuntimeState({
+      active: true,
+      connectionMode: 'connected',
+      slots: {
+        writing: {
+          slotId: 'writing',
+          capabilityContract: 'text.generate',
+          label: 'Story Writing',
+          modelName: 'demo-local-7b',
+          source: 'local',
+          posture: 'local-configured',
+          ready: true,
+        },
+        review: {
+          slotId: 'review',
+          capabilityContract: 'text.generate',
+          label: 'Manuscript Review',
+          modelName: 'demo-review-7b',
+          source: 'local',
+          posture: 'local-unavailable',
+          ready: false,
+        },
+      },
+    })
+    const slotsPanelHtml = renderToStaticMarkup(createElement(NimiAISlotsPanel))
+    ok('NimiAISlotsPanel 经 isNimiSlotReady 准确区分 ready=true 与 ready=false（暂不可用）',
+      slotsPanelHtml.includes('已配置')
+      && slotsPanelHtml.includes('暂不可用')
+      && slotsPanelHtml.includes('未配置'))
 
     resetNimiRuntimeForTests()
 

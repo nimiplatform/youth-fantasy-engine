@@ -10,7 +10,8 @@ import {
   resetNimiRuntimeForTests,
   setNimiRuntimeTestHooks,
 } from '@/lib/nimi/runtime'
-import { extractNimiSlotId } from '@/lib/nimi/aiBridge'
+import { extractNimiSlotId, getNimiAiReadyInfo, getNimiEmbeddingStatus } from '@/lib/nimi/aiBridge'
+import { patchNimiRuntimeState } from '@/lib/nimi/runtime'
 
 let pass = 0
 let fail = 0
@@ -270,6 +271,33 @@ async function run() {
     const embedRes = connectedEmbedCfg ? await embedTexts(['青铜小塔', '灵脉觉醒'], connectedEmbedCfg) : { ok: false }
     ok('配置 embedding 槽位后可通过 Nimi scenario.execute 完成批量嵌入',
       embedRes.ok === true && embedRes.dim === 3 && embedRes.vectors?.length === 2)
+
+    // 8. App Shell 0.27 isNimiSlotReady: configured-but-unready slots (`ready: false`) MUST NOT be treated as ready!
+    const blockedWriteSlot: NimiShellSlotState = {
+      ...readySlot,
+      ready: false,
+      posture: 'local-unavailable',
+    }
+    const blockedEmbedSlot: NimiShellSlotState = {
+      ...embedSlot,
+      ready: false,
+      posture: 'local-unavailable',
+    }
+    patchNimiRuntimeState({ active: true, connectionMode: 'connected', scope: successScope })
+    setNimiRuntimeTestHooks({
+      async requireRuntime() {
+        return { ok: true, scope: successScope }
+      },
+      getPassiveScope: () => successScope,
+      getSlotState: (id) => (id === 'embedding' ? blockedEmbedSlot : blockedWriteSlot),
+    })
+    const blockedReadyInfo = getNimiAiReadyInfo('writing')
+    const blockedEmbedCfg = await resolveEmbedConfig()
+    const blockedEmbedStatus = getNimiEmbeddingStatus()
+    ok('0.27 isNimiSlotReady 门控：ready=false 的文本槽位不伪报为已就绪模型',
+      blockedReadyInfo.ready && !blockedReadyInfo.label.includes('demo-local-7b'))
+    ok('0.27 isNimiSlotReady 门控：ready=false 的 embedding 槽位自动回退关键词检索',
+      blockedEmbedCfg === null && blockedEmbedStatus.ready === false && blockedEmbedStatus.reason.includes('暂未就绪'))
   } finally {
     setNimiModeForTests(null)
     resetNimiRuntimeForTests()

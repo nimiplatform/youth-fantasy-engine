@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { isNimiSlotReady } from '@nimiplatform/app-shell'
 import { Cpu, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/common/Button'
 import { NIMI_DECLARED_SLOTS, type NimiSlotId } from '@/lib/nimi/mode'
@@ -56,7 +57,8 @@ export default function NimiAISlotsPanel() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {NIMI_DECLARED_SLOTS.map((slot) => {
           const state = snap.slots[slot.slotId]
-          const ready = Boolean(state && state.source !== 'unset' && state.modelName)
+          const ready = isNimiSlotReady(state)
+          const configuredUnready = Boolean(!ready && state && state.source !== 'unset')
           return (
             <div
               key={slot.slotId}
@@ -75,8 +77,8 @@ export default function NimiAISlotsPanel() {
                     {slot.required ? '核心槽位' : '可选'}
                   </span>
                   {connected && (
-                    <span className={`ml-auto text-10 ${ready ? 'text-success' : 'text-ink-500'}`}>
-                      {ready ? '已配置' : '未配置'}
+                    <span className={`ml-auto text-10 ${ready ? 'text-success' : configuredUnready ? 'text-amber' : 'text-ink-500'}`}>
+                      {ready ? '已配置' : configuredUnready ? '暂不可用' : '未配置'}
                     </span>
                   )}
                 </div>

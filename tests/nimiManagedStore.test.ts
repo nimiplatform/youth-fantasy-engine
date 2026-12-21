@@ -545,31 +545,102 @@ async function run() {
   bigManaged.dispose()
   bigVerify.dispose()
 
-  // 7. Real Electron Runtime hyphenated conflict BridgeErrors (`already-exists` & `precondition-failed`).
-  for (const [label, code] of [
-    ['already-exists', 'already-exists'],
-    ['precondition-failed', 'precondition-failed'],
+  // 7. Real Electron Runtime & SDK carrier-neutral storage error predicates.
+  for (const [label, errObj] of [
+    ['already-exists', Object.assign(new Error('already-exists'), { name: 'BridgeError', code: 'already-exists', reasonCode: 'already-exists' })],
+    ['precondition-failed', Object.assign(new Error('precondition-failed'), { name: 'BridgeError', code: 'precondition-failed', reasonCode: 'precondition-failed' })],
+    ['APP_STORAGE_CONTENT_CONFLICT', Object.assign(new Error('content conflict'), { reasonCode: 'APP_STORAGE_CONTENT_CONFLICT' })],
+    ['RUNTIME_GRPC_ABORTED', Object.assign(new Error('aborted'), { code: 'RUNTIME_GRPC_ABORTED', grpcCode: 10 })],
   ] as const) {
-    const conflictBackend = createFakeRuntimeBackend(`acct-conflict-${code}`)
+    const conflictBackend = createFakeRuntimeBackend(`acct-conflict-${label}`)
     const origWrite = conflictBackend.scope.client.storage.assets.write.bind(conflictBackend.scope.client.storage.assets)
     ;(conflictBackend.scope.client.storage.assets as { write: typeof origWrite }).write = async (input) => {
       if (input.relativePath.endsWith('manifest.json')) {
-        throw Object.assign(new Error(code), { name: 'BridgeError', code, reasonCode: code })
+        throw errObj
       }
       return origWrite(input)
     }
     const cStore = createNimiManagedStore(conflictBackend.scope, { debounceMs: 0 })
     await cStore.hydrate()
-    await cStore.storeOps.put('projects', { ...project, id: `p-${code}` })
+    await cStore.storeOps.put('projects', { ...project, id: `p-${label}` })
     let caughtConflict = false
     try {
       await cStore.flush()
     } catch (err) {
       caughtConflict = isNimiStorageConflictError(err)
     }
-    ok(`实机 Electron Runtime 连字符冲突错误 ${label} 映射为 NimiStorageConflictError`, caughtConflict)
+    ok(`托管存储冲突错误 ${label} 映射为 NimiStorageConflictError`, caughtConflict)
     cStore.dispose()
   }
+
+  // Carrier-neutral SDK not-found predicate (`ELECTRON_STANDARD_STORAGE_JSON_NOT_FOUND`).
+  backend.failNextStatError = Object.assign(new Error('missing'), { reasonCode: 'ELECTRON_STANDARD_STORAGE_JSON_NOT_FOUND' })
+  await managed.hydrate()
+  ok('SDK 载体无关未找到错误 ELECTRON_STANDARD_STORAGE_JSON_NOT_FOUND 正常初始化空库',
+    (await managed.storeOps.getAll('projects')).length === 0)
+
+  // 8. Stable viewKey binding in rebindScope:
+  //    Hosted Web per-connection scope.viewKey changes (connection-1 -> connection-2) under the SAME stable
+  //    logical viewKey ('web-1-1') MUST succeed, while cross-account ('web-2-1') MUST fail closed!
+  const webStoreBackend1 = createFakeRuntimeBackend('connection-1')
+  const webManaged = createNimiManagedStore(webStoreBackend1.scope, { viewKey: 'web-1-1', debounceMs: 60_000 })
+  await webManaged.hydrate()
+  await webManaged.storeOps.put('projects', { ...project, id: 'p-web-rebind', name: '稳定视图重绑书' })
+  webStoreBackend1.controller.abort()
+
+  const webScope2Controller = new AbortController()
+  const webScope2: NimiAppScope = {
+    client: {
+      storage: {
+        ...webStoreBackend1.scope.client.storage,
+        async writeJson(p: string, v: unknown) {
+          webStoreBackend1.storageDocs.set(p, JSON.stringify(v))
+        },
+        assets: {
+          ...webStoreBackend1.scope.client.storage.assets,
+          async write(input: { relativePath: string; body: Uint8Array | Blob | AsyncIterable<Uint8Array>; mediaType?: string; overwrite?: boolean; expectedSha256?: string }) {
+            const bytes = await toBytes(input.body)
+            const now = new Date().toISOString()
+            const existing = webStoreBackend1.assets.get(input.relativePath)
+            const record: NimiLocalAppAssetRecord = {
+              relativePath: input.relativePath,
+              mediaType: input.mediaType ?? 'application/json',
+              sizeBytes: bytes.byteLength,
+              sha256: sha256Of(bytes),
+              createdAt: existing?.record.createdAt ?? now,
+              updatedAt: now,
+            }
+            webStoreBackend1.assets.set(input.relativePath, { bytes, record })
+            return record
+          },
+        },
+      },
+    } as unknown as NimiAppScope['client'],
+    features: webStoreBackend1.scope.features,
+    signal: webScope2Controller.signal,
+    viewKey: 'connection-2',
+  }
+  webManaged.rebindScope(webScope2, 'web-1-1')
+  await webManaged.flush()
+  ok('rebindScope 允许同稳定 viewKey（web-1-1）下切换连接 scope（connection-1 → connection-2）并正常提交',
+    webManaged.getStatus().uncommittedDraft === false && webStoreBackend1.assets.has('library/manifest.json'))
+
+  const webCrossBackend = createFakeRuntimeBackend('connection-3')
+  let rejectedCrossViewKey = false
+  try {
+    webManaged.rebindScope(webCrossBackend.scope, 'web-2-1')
+  } catch {
+    rejectedCrossViewKey = true
+  }
+  let rejectedMissingStableKey = false
+  try {
+    webManaged.rebindScope(webCrossBackend.scope)
+  } catch {
+    rejectedMissingStableKey = true
+  }
+  ok('rebindScope 严格拒绝不同稳定 viewKey（web-1-1 → web-2-1）与未匹配 connection-3',
+    rejectedCrossViewKey && rejectedMissingStableKey)
+  webManaged.dispose()
 
   rehydrated.dispose()
   afterReconnect.dispose()

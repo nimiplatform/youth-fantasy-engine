@@ -1,4 +1,2 @@
 overrides:
-  "@nimiplatform/app-shell": "file:../../../nimi/.local/tarballs/nimiplatform-app-shell-0.26.0.tgz"
-  "@nimiplatform/app-tools": "file:../../../nimi/.local/tarballs/nimiplatform-app-tools-0.17.0.tgz"
   "http-cache-semantics": "^4.3.0"

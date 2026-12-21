@@ -14,6 +14,7 @@ import {
   getNimiRuntimeSnapshot,
   patchNimiRuntimeState,
   requireNimiRuntimeForAction,
+  resolveStableNimiViewKey,
 } from './runtime'
 import { createNimiManagedStore, type NimiManagedStore } from './managedStoreOps'
 
@@ -96,6 +97,7 @@ function purgePrivateAccountState(mode: 'guest' | 'revoked'): void {
   }
   activeScope = null
   activeViewKey = null
+  resolvedImportViewKeys.clear()
   setKbBackend(guestKbBaseline)
   setVecBackend(guestVecBaseline)
   setStoreOps(getGuestOps())
@@ -103,10 +105,14 @@ function purgePrivateAccountState(mode: 'guest' | 'revoked'): void {
     connectionMode: mode,
     scope: null,
     viewKey: null,
+    pcDisplayName: '',
+    userDisplayName: '',
+    slots: {},
     dirtyCount: 0,
     committing: false,
     uncommittedDraft: false,
     lastCommitError: null,
+    lastCommittedAt: null,
     conflictMessage: null,
     pendingGuestImport: null,
   })
@@ -118,11 +124,12 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
   if (scope.signal.aborted) {
     return
   }
+  const effectiveViewKey = viewKey || scope.viewKey
   // Idempotent guard: re-receiving the exact same live scope & viewKey must NEVER
   // dispose activeManaged or discard pending debounced commits!
   if (
     activeManaged
-    && activeViewKey === viewKey
+    && activeViewKey === effectiveViewKey
     && activeScope === scope
     && !scope.signal.aborted
     && getNimiRuntimeSnapshot().connectionMode === 'connected'
@@ -132,21 +139,21 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
 
   const epoch = ++lifecycleEpoch
   const guestStore = getGuestOps()
-  const switchingAccount = activeViewKey !== null && activeViewKey !== viewKey
+  const switchingAccount = activeViewKey !== null && activeViewKey !== effectiveViewKey
 
   if (switchingAccount) {
     // Switching from Account A -> Account B: wipe Account A private state first.
     purgePrivateAccountState('guest')
   } else if (activeManaged) {
     const prevStatus = activeManaged.getStatus()
-    if (activeViewKey === viewKey && (prevStatus.uncommittedDraft || prevStatus.dirtyCount > 0)) {
+    if (activeViewKey === effectiveViewKey && (prevStatus.uncommittedDraft || prevStatus.dirtyCount > 0)) {
       // Same-identity reconnect with uncommitted in-memory edits:
       // preserve tables, dirty scopes, and CAS metadata by rebinding the new live scope
       // instead of disposing and wiping local edits, then flush against Runtime.
       const managed = activeManaged
-      managed.rebindScope(scope)
+      managed.rebindScope(scope, effectiveViewKey)
       activeScope = scope
-      activeViewKey = viewKey
+      activeViewKey = effectiveViewKey
       setStoreOps(managed.storeOps)
       setKbBackend(managed.kbBackend)
       setVecBackend(managed.vecBackend)
@@ -155,7 +162,7 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
       patchNimiRuntimeState({
         connectionMode: 'connected',
         scope,
-        viewKey,
+        viewKey: effectiveViewKey,
         dirtyCount: rebound.dirtyCount,
         committing: rebound.committing,
         uncommittedDraft: rebound.uncommittedDraft,
@@ -172,12 +179,12 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
       if (epoch !== lifecycleEpoch || scope.signal.aborted || activeManaged !== managed) return
 
       let pendingImport = null
-      if (!resolvedImportViewKeys.has(viewKey)) {
+      if (!resolvedImportViewKeys.has(effectiveViewKey)) {
         const guestSummary = await inspectGuestDrafts(guestStore)
         if (epoch !== lifecycleEpoch || activeManaged !== managed) return
         if (guestSummary.count > 0) {
           pendingImport = {
-            viewKey,
+            viewKey: effectiveViewKey,
             projectCount: guestSummary.count,
             projectNames: guestSummary.names,
           }
@@ -188,7 +195,7 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
       patchNimiRuntimeState({
         connectionMode: 'connected',
         scope,
-        viewKey,
+        viewKey: effectiveViewKey,
         dirtyCount: st.dirtyCount,
         committing: st.committing,
         uncommittedDraft: st.uncommittedDraft,
@@ -206,6 +213,7 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
   }
 
   const managed = createNimiManagedStore(scope, {
+    viewKey: effectiveViewKey,
     ...(debounceMsOverride !== undefined ? { debounceMs: debounceMsOverride } : {}),
     onStatusChange(status) {
       if (activeManaged !== managed) return
@@ -239,18 +247,18 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
 
   activeManaged = managed
   activeScope = scope
-  activeViewKey = viewKey
+  activeViewKey = effectiveViewKey
   setStoreOps(managed.storeOps)
   setKbBackend(managed.kbBackend)
   setVecBackend(managed.vecBackend)
 
   let pendingImport = null
-  if (!resolvedImportViewKeys.has(viewKey)) {
+  if (!resolvedImportViewKeys.has(effectiveViewKey)) {
     const guestSummary = await inspectGuestDrafts(guestStore)
     if (epoch !== lifecycleEpoch) return
     if (guestSummary.count > 0) {
       pendingImport = {
-        viewKey,
+        viewKey: effectiveViewKey,
         projectCount: guestSummary.count,
         projectNames: guestSummary.names,
       }
@@ -261,7 +269,7 @@ export async function handleNimiScopeConnected(scope: NimiAppScope, viewKey: str
   patchNimiRuntimeState({
     connectionMode: 'connected',
     scope,
-    viewKey,
+    viewKey: effectiveViewKey,
     dirtyCount: st.dirtyCount,
     committing: st.committing,
     uncommittedDraft: st.uncommittedDraft,
@@ -387,8 +395,9 @@ export async function syncOrConnectNimiLibrary(): Promise<{ readonly synced: boo
     feature: '同步与保存作品到 Nimi PC 托管书库',
     action: 'storage',
   })
-  if (!activeManaged || activeViewKey !== scope.viewKey || activeScope !== scope) {
-    await handleNimiScopeConnected(scope, scope.viewKey)
+  const stableViewKey = resolveStableNimiViewKey(scope) ?? scope.viewKey
+  if (!activeManaged || activeViewKey !== stableViewKey || activeScope !== scope) {
+    await handleNimiScopeConnected(scope, stableViewKey)
   }
   const current = getActiveNimiManagedStore()
   if (current) {
