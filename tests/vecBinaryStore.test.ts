@@ -108,11 +108,9 @@ try {
     fs.existsSync(path.join(blobsDir, 'vec')) && newBytes > 0)
 
   // ③ Float32 逐位一致 & VecBasis 授权依据保留
-  const sampleOrig = new Float32Array(Buffer.from(legacyRows[42].vecB64, 'base64').buffer, 0, 1024)
-  const sampleBack = new Float32Array(loaded.find((r: { refId: string }) => r.refId === 'ch_42').vec.buffer, 0, 1024)
-  let bitExact = true
-  for (let i = 0; i < 1024; i++) if (sampleOrig[i] !== sampleBack[i]) { bitExact = false; break }
-  ok('③ Float32 向量经压缩二进制分片后逐位无损', bitExact)
+  const sampleOrig = Buffer.from(legacyRows[42].vecB64, 'base64')
+  const sampleBack = loaded.find((r: { refId: string }) => r.refId === 'ch_42').vec
+  ok('③ Float32 向量经压缩二进制分片后逐位无损', sampleOrig.equals(sampleBack))
 
   const st = await vecStore.stats('p_main')
   ok('③ stats 准确保留 baseless（1 条 setting 缺 basis）且不读 .bin', st?.chunks === 200 && st?.baseless === 1)

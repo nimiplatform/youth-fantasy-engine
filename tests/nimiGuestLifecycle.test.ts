@@ -326,6 +326,8 @@ async function run() {
     const shellEvents = new EventTarget()
     let fakeScope: NimiAppScope | null = scopeC
     let fakeSnap: NimiAppSessionSnapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '作者C' },
@@ -335,8 +337,8 @@ async function run() {
       runtime: { status: 'connected', scope: scopeC, displayName: 'MyPC' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'acct-c', scope: scopeC },
+      revoked: false,
+      view: { viewKey: 'acct-c', scope: scopeC },
     }
     const fakeShell = {
       ready: true,
@@ -372,14 +374,14 @@ async function run() {
     ok('写入草稿后标记 uncommittedDraft=true', getNimiRuntimeSnapshot().uncommittedDraft === true)
 
     // Simulate real <nimi-shell> transient Web disconnect sequence:
-    // (1) snapshot.webView retains viewKey with scope: null,
+    // (1) snapshot.view retains viewKey with scope: null,
     // (2) nimi:disconnected({ manual: false, retained: true }),
     // (3) IMMEDIATELY nimi:scope-change({ scope: null, viewKey: 'acct-c' }).
     fakeScope = null
     fakeSnap = {
       ...fakeSnap,
       runtime: { status: 'disconnected', displayName: 'MyPC' },
-      webView: { viewKey: 'acct-c', scope: null },
+      view: { viewKey: 'acct-c', scope: null },
     }
     shellEvents.dispatchEvent(new CustomEvent('nimi:disconnected', { detail: { manual: false, retained: true } }))
     shellEvents.dispatchEvent(new CustomEvent('nimi:scope-change', { detail: { scope: null, viewKey: 'acct-c' } }))
@@ -392,19 +394,21 @@ async function run() {
       && snapDuringTransient.uncommittedDraft === true
       && projectsDuringTransient.some(p => p.id === 'acct-c-draft'))
 
-    // Subsequent true sign-out (webView cleared -> null, scope-change viewKey: null) DOES purge private state cleanly!
+    // Subsequent true sign-out (view cleared -> null, scope-change viewKey: null) DOES purge private state cleanly!
     fakeSnap = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: null,
+      revoked: false,
+      view: null,
     }
     shellEvents.dispatchEvent(new CustomEvent('nimi:scope-change', { detail: { scope: null, viewKey: null } }))
     await new Promise(resolve => setTimeout(resolve, 20))
     const projectsAfterSignOut = await ops.getAll<Project>('projects')
-    ok('瞬断后若用户真正退出登录（webView=null）则正常清理私密状态',
+    ok('瞬断后若用户真正退出登录（view=null）则正常清理私密状态',
       !projectsAfterSignOut.some(p => p.id === 'acct-c-draft')
       && getNimiRuntimeSnapshot().connectionMode === 'guest')
     detachBridge()
@@ -498,7 +502,7 @@ async function run() {
     ok('同账号断线前存在未提交编辑（uncommittedDraft=true）',
       getNimiRuntimeSnapshot().uncommittedDraft === true)
 
-    // Transient disconnect aborts old scope while retaining webView.
+    // Transient disconnect aborts old scope while retaining view.
     connE1.controller.abort()
     handleNimiScopeDisconnected({ manual: false, retained: true })
     ok('瞬断后进入 disconnected-dirty 且未提交内容仍在内存',
@@ -584,7 +588,7 @@ async function run() {
     ok('disconnected-dirty 状态下切换不同账号 F 仍彻底清空账号 E 未提交私密修改',
       acctFChapters.length === 0 && getNimiRuntimeSnapshot().viewKey === 'acct-f')
 
-    // 10. App Shell 0.27 lifecycle regressions:
+    // 10. App Shell lifecycle regressions:
     //     (a) nimi:revoked + nimi:scope-change(reason='revoked') + nimi:state-change preserves revoked mode & clears metadata
     //     (b) explicit signed-out clears revocation lock via state-change (when scope/viewKey already null) AND via scope-change
     //     (c) manual-disconnect purges uncommitted drafts (never stays disconnected-dirty)
@@ -595,6 +599,8 @@ async function run() {
     const shellEventsG = new EventTarget()
     let fakeScopeG: NimiAppScope | null = connG.scope
     let fakeSnapG: NimiAppSessionSnapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '作者G' },
@@ -604,8 +610,8 @@ async function run() {
       runtime: { status: 'connected', scope: connG.scope, displayName: 'PC-G' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'acct-g', scope: connG.scope },
+      revoked: false,
+      view: { viewKey: 'acct-g', scope: connG.scope },
     }
     const fakeShellG = {
       ready: true,
@@ -641,12 +647,14 @@ async function run() {
     // (a) Revocation sequence: nimi:revoked -> nimi:scope-change(reason='revoked') -> nimi:state-change
     fakeScopeG = null
     fakeSnapG = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected' },
       busy: 'none',
       issue: { area: 'runtime', message: 'paused', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
-      pendingRevocation: false,
-      webView: null,
+      revoked: true,
+      view: null,
     }
     shellEventsG.dispatchEvent(new CustomEvent('nimi:revoked', { detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' } }))
     shellEventsG.dispatchEvent(new CustomEvent('nimi:scope-change', {
@@ -656,7 +664,7 @@ async function run() {
     await new Promise(resolve => setTimeout(resolve, 20))
     const snapAfterRevokeSeq = getNimiRuntimeSnapshot()
     const projectsAfterRevokeSeq = await ops.getAll<Project>('projects')
-    ok('0.27 撤销事件序列（revoked → scope-change reason=revoked → state-change）保持 revoked 且清空私密元数据',
+    ok('撤销事件序列（revoked → scope-change reason=revoked → state-change）保持 revoked 且清空私密元数据',
       snapAfterRevokeSeq.connectionMode === 'revoked'
       && snapAfterRevokeSeq.viewKey === null
       && snapAfterRevokeSeq.userDisplayName === ''
@@ -665,16 +673,18 @@ async function run() {
 
     // (b1) Explicit signed-out AFTER revocation via state-change alone (scope/viewKey already null) clears revocation lock!
     fakeSnapG = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected', reason: 'signed-out' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: null,
+      revoked: false,
+      view: null,
     }
     shellEventsG.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: fakeSnapG } }))
     await new Promise(resolve => setTimeout(resolve, 20))
-    ok('0.27 撤销后显式退出登录（state-change runtime.reason=signed-out）清除 revoked 锁定回到 guest',
+    ok('撤销后显式退出登录（state-change runtime.reason=signed-out）清除 revoked 锁定回到 guest',
       getNimiRuntimeSnapshot().connectionMode === 'guest' && getNimiRuntimeSnapshot().viewKey === null)
 
     // (b2) Explicit signed-out via nimi:scope-change(reason='signed-out') after revocation also clears revocation lock!
@@ -684,13 +694,15 @@ async function run() {
       detail: { scope: null, viewKey: null, retained: false, reason: 'signed-out' },
     }))
     await new Promise(resolve => setTimeout(resolve, 20))
-    ok('0.27 scope-change(reason=signed-out) 清除 revoked 锁定回到 guest',
+    ok('scope-change(reason=signed-out) 清除 revoked 锁定回到 guest',
       getNimiRuntimeSnapshot().connectionMode === 'guest')
 
     // (c) Manual disconnect with uncommitted draft MUST purge private state (retained=false, reason='manual-disconnect')
     const connG2 = runtimeG.createScope()
     fakeScopeG = connG2.scope
     fakeSnapG = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '作者G' },
@@ -700,8 +712,8 @@ async function run() {
       runtime: { status: 'connected', scope: connG2.scope, displayName: 'PC-G' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'acct-g', scope: connG2.scope },
+      revoked: false,
+      view: { viewKey: 'acct-g', scope: connG2.scope },
     }
     shellEventsG.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: connG2.scope, viewKey: 'acct-g', retained: false, reason: 'connected' },
@@ -718,7 +730,7 @@ async function run() {
     fakeSnapG = {
       ...fakeSnapG,
       runtime: { status: 'disconnected', reason: 'manual-disconnect', displayName: 'PC-G' },
-      webView: null,
+      view: null,
     }
     shellEventsG.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: null, viewKey: null, retained: false, reason: 'manual-disconnect' },
@@ -726,7 +738,7 @@ async function run() {
     shellEventsG.dispatchEvent(new CustomEvent('nimi:disconnected', { detail: { manual: true, retained: false } }))
     await new Promise(resolve => setTimeout(resolve, 20))
     const projectsAfterManualDisc = await ops.getAll<Project>('projects')
-    ok('0.27 manual-disconnect（retained=false）彻底清理私密状态且不留 disconnected-dirty',
+    ok('manual-disconnect（retained=false）彻底清理私密状态且不留 disconnected-dirty',
       getNimiRuntimeSnapshot().connectionMode === 'guest'
       && getNimiRuntimeSnapshot().uncommittedDraft === false
       && !projectsAfterManualDisc.some(p => p.id === 'acct-g-manual-disc'))
@@ -735,6 +747,8 @@ async function run() {
     const connG3 = runtimeG.createScope()
     fakeScopeG = connG3.scope
     fakeSnapG = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '作者G' },
@@ -744,8 +758,8 @@ async function run() {
       runtime: { status: 'connected', scope: connG3.scope, displayName: 'PC-G' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'acct-g', scope: connG3.scope },
+      revoked: false,
+      view: { viewKey: 'acct-g', scope: connG3.scope },
     }
     shellEventsG.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: connG3.scope, viewKey: 'acct-g', retained: false, reason: 'connected' },
@@ -763,7 +777,7 @@ async function run() {
     fakeSnapG = {
       ...fakeSnapG,
       runtime: { status: 'disconnected', displayName: 'PC-G' },
-      webView: { viewKey: 'acct-g', scope: null },
+      view: { viewKey: 'acct-g', scope: null },
     }
     shellEventsG.dispatchEvent(new CustomEvent('nimi:disconnected', { detail: { manual: false, retained: true } }))
     shellEventsG.dispatchEvent(new CustomEvent('nimi:scope-change', {
@@ -774,6 +788,8 @@ async function run() {
 
     // Different account viewKey appears with retained=false, reason='session-changed' (even before scope connects!)
     fakeSnapG = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '作者H' },
@@ -783,30 +799,32 @@ async function run() {
       runtime: { status: 'disconnected' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'acct-h', scope: null },
+      revoked: false,
+      view: { viewKey: 'acct-h', scope: null },
     }
     shellEventsG.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: null, viewKey: 'acct-h', retained: false, reason: 'session-changed' },
     }))
     await new Promise(resolve => setTimeout(resolve, 20))
     const projectsAfterCrossViewKey = await ops.getAll<Project>('projects')
-    ok('0.27 瞬断后跨账号 viewKey 变化（retained=false, reason=session-changed）立即清空旧账号未提交草稿',
+    ok('瞬断后跨账号 viewKey 变化（retained=false, reason=session-changed）立即清空旧账号未提交草稿',
       !projectsAfterCrossViewKey.some(p => p.id === 'acct-g-cross-leak')
       && getNimiRuntimeSnapshot().connectionMode === 'guest'
       && getNimiRuntimeSnapshot().uncommittedDraft === false)
     detachG()
 
-    // 11. Realistic @nimiplatform/app-shell@0.27.0 distinct viewKey namespaces (Hosted Web):
-    //     identity.viewKey = 'identity-1', webView.viewKey = 'web-1-1',
+    // 11. Realistic @nimiplatform/app-shell@0.28.0 distinct viewKey namespaces (Hosted Web):
+    //     identity.viewKey = 'identity-1', view.viewKey = 'web-1-1',
     //     scope1.viewKey = 'connection-1', scope2.viewKey = 'connection-2' (per-connection!),
-    //     cross-account: identity.viewKey = 'identity-2', webView.viewKey = 'web-2-1', scope3.viewKey = 'connection-3'.
+    //     cross-account: identity.viewKey = 'identity-2', view.viewKey = 'web-2-1', scope3.viewKey = 'connection-3'.
     configureNimiGuestLifecycleForTests({ guestOps: makeFreshMemoryStore(), guestKb: noopKb, guestVec: noopVec, debounceMs: 60_000 })
     const webRuntime1 = makeAccountRuntime('web-1-1')
     const webConn1 = webRuntime1.createScope('connection-1')
     const webShellEvents = new EventTarget()
     let webFakeScope: NimiAppScope | null = webConn1.scope
     let webFakeSnap: NimiAppSessionSnapshot = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '网页作者1' },
@@ -816,8 +834,8 @@ async function run() {
       runtime: { status: 'connected', scope: webConn1.scope, displayName: 'WebPC-1' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'web-1-1', scope: webConn1.scope },
+      revoked: false,
+      view: { viewKey: 'web-1-1', scope: webConn1.scope },
     }
     const webFakeShell = {
       ready: true,
@@ -878,13 +896,13 @@ async function run() {
       updatedAt: 7100,
     })
 
-    // Hosted Web transient disconnect: scope1 aborted, webView retains 'web-1-1', identity remains 'identity-1'.
+    // Hosted Web transient disconnect: scope1 aborted, view retains 'web-1-1', identity remains 'identity-1'.
     webConn1.controller.abort()
     webFakeScope = null
     webFakeSnap = {
       ...webFakeSnap,
       runtime: { status: 'disconnected', displayName: 'WebPC-1' },
-      webView: { viewKey: 'web-1-1', scope: null },
+      view: { viewKey: 'web-1-1', scope: null },
     }
     webShellEvents.dispatchEvent(new CustomEvent('nimi:disconnected', { detail: { manual: false, retained: true } }))
     webShellEvents.dispatchEvent(new CustomEvent('nimi:scope-change', {
@@ -903,7 +921,7 @@ async function run() {
     webFakeSnap = {
       ...webFakeSnap,
       runtime: { status: 'connected', scope: webConn2.scope, displayName: 'WebPC-1' },
-      webView: { viewKey: 'web-1-1', scope: webConn2.scope },
+      view: { viewKey: 'web-1-1', scope: webConn2.scope },
     }
     webShellEvents.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: webConn2.scope, viewKey: 'web-1-1', retained: false, reason: 'connected' },
@@ -957,6 +975,8 @@ async function run() {
     webConn2.controller.abort()
     webFakeScope = webConn3.scope
     webFakeSnap = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '网页作者2' },
@@ -966,8 +986,8 @@ async function run() {
       runtime: { status: 'connected', scope: webConn3.scope, displayName: 'WebPC-2' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: { viewKey: 'web-2-1', scope: webConn3.scope },
+      revoked: false,
+      view: { viewKey: 'web-2-1', scope: webConn3.scope },
     }
     webShellEvents.dispatchEvent(new CustomEvent('nimi:scope-change', {
       detail: { scope: webConn3.scope, viewKey: 'web-2-1', retained: false, reason: 'connected' },
@@ -979,25 +999,28 @@ async function run() {
       acct2Chapters.length === 0 && getNimiRuntimeSnapshot().viewKey === 'web-2-1')
 
     // Revocation followed by fresh sign-in (identity transitions signed-out -> signed-in, runtime still disconnected, no issue)
-    // MUST clear revokedLocked back to non-revoked guest/disconnected state!
     webFakeScope = null
     webFakeSnap = {
+      webView: null,
+      pendingRevocation: false,
       identity: { status: 'signed-out' },
       runtime: { status: 'disconnected' },
       busy: 'none',
-      issue: { area: 'runtime', message: 'paused', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' },
-      pendingRevocation: false,
-      webView: null,
+      issue: null,
+      revoked: true,
+      view: null,
     }
-    webShellEvents.dispatchEvent(new CustomEvent('nimi:revoked', { detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' } }))
-    webShellEvents.dispatchEvent(new CustomEvent('nimi:scope-change', {
-      detail: { scope: null, viewKey: null, retained: false, reason: 'revoked' },
-    }))
     webShellEvents.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: webFakeSnap } }))
     await new Promise(resolve => setTimeout(resolve, 20))
-    ok('Hosted Web 撤销后处于 revoked 锁定', getNimiRuntimeSnapshot().connectionMode === 'revoked')
+    ok('仅 state-change 也会在没有诊断时撤销访问并清理私密状态',
+      getNimiRuntimeSnapshot().connectionMode === 'revoked'
+      && getNimiRuntimeSnapshot().scope === null
+      && getNimiRuntimeSnapshot().viewKey === null
+      && getActiveNimiManagedStore() === null)
 
     webFakeSnap = {
+      webView: null,
+      pendingRevocation: false,
       identity: {
         status: 'signed-in',
         user: { displayName: '网页作者3' },
@@ -1007,12 +1030,12 @@ async function run() {
       runtime: { status: 'disconnected' },
       busy: 'none',
       issue: null,
-      pendingRevocation: false,
-      webView: null,
+      revoked: false,
+      view: null,
     }
     webShellEvents.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: webFakeSnap } }))
     await new Promise(resolve => setTimeout(resolve, 20))
-    ok('0.27 撤销后重新登录（identity 转为 signed-in 且无撤销告警，即使 runtime 仍 disconnected）解除 revoked 锁定',
+    ok('撤销后重新登录（identity 转为 signed-in 且无撤销告警，即使 runtime 仍 disconnected）解除 revoked 锁定',
       getNimiRuntimeSnapshot().connectionMode === 'guest')
     detachWeb()
   } finally {

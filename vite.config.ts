@@ -88,6 +88,16 @@ export default defineConfig(({ mode }) => {
   return {
   plugins: [
     nimiAppVitePlugin(),
+    // 托管站点的 .well-known 由宿主管理，只随应用分发公开资源。
+    isWebRelease && {
+      name: 'hosted-public-assets',
+      generateBundle() {
+        for (const fileName of ['demo-cover.webp', 'robots.txt']) {
+          const source = readFileSync(new URL(`./public/${fileName}`, import.meta.url))
+          this.emitFile({ type: 'asset', fileName, source })
+        }
+      },
+    },
     react(),
     injectAppVersion(appVersion, helpBuild, buildTime, buildId),
     injectHelpBuildMeta(helpBuild),
@@ -131,6 +141,7 @@ export default defineConfig(({ mode }) => {
     }
   },
   build: {
+    copyPublicDir: !isWebRelease,
     // 把 react / react-dom 拆成独立厂商包，避免全部压进首屏主包触发 >500KB 警告；
     // 同时给一个略宽松的告警阈值作为兜底（告警本身不影响产物可用性）
     chunkSizeWarningLimit: 700,

@@ -52,7 +52,31 @@ local_development:
     command: pnpm run dev:web
     local_port: 4680
 metadata:
+  release_notes: NIMI_RELEASE_NOTES.md
   icon: build/icon.png
   author: Youth Fantasy Engine Contributors
   homepage_url: https://github.com/tgxy2026/youth-fantasy-engine
   support_url: https://github.com/tgxy2026/youth-fantasy-engine/issues
+safety_profile:
+  intended_audience: teen
+  content_descriptors: [violence, self-harm, drugs-alcohol, gambling, frightening-content, strong-language]
+  ai:
+    direct_interaction: true
+    interaction_notice: absent
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: exportable
+        publication_control: not-applicable
+        in_product_notice: absent
+        export_visible_marking: absent
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories: []
+  high_impact_decision_uses: []

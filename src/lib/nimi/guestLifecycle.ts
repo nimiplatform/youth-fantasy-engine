@@ -4,7 +4,7 @@ import { exportProject, importProject } from '@/lib/db/projects'
 import { GUEST_STORES } from '@/lib/db/guestData'
 import { setKbBackend, type KbBackend } from '@/lib/search/knowledgeBase'
 import { setVecBackend, type VecBackend } from '@/lib/semantic/store'
-import { abortAllTasks, resetTaskCenter } from '@/lib/ai/aiTaskCenter'
+import { resetTaskCenter } from '@/lib/ai/aiTaskCenter'
 import { keyPathOf } from '@/lib/storage/schemaRegistry'
 import type { StoreOps } from '@/lib/storage/storeOps'
 import type { Project } from '@/lib/types'
@@ -88,7 +88,6 @@ async function clearGuestStore(guestStore: StoreOps): Promise<void> {
 }
 
 function purgePrivateAccountState(mode: 'guest' | 'revoked'): void {
-  abortAllTasks()
   resetTaskCenter()
   setCurrentProject('')
   if (activeManaged) {
@@ -395,7 +394,7 @@ export async function syncOrConnectNimiLibrary(): Promise<{ readonly synced: boo
     feature: '同步与保存作品到 Nimi PC 托管书库',
     action: 'storage',
   })
-  const stableViewKey = resolveStableNimiViewKey(scope) ?? scope.viewKey
+  const stableViewKey = resolveStableNimiViewKey(scope)
   if (!activeManaged || activeViewKey !== stableViewKey || activeScope !== scope) {
     await handleNimiScopeConnected(scope, stableViewKey)
   }

@@ -154,18 +154,12 @@ export function resetNimiRuntimeForTests(): void {
   emitSnapshot()
 }
 
-/**
- * 解析逻辑稳定的 Nimi viewKey（与 `@nimiplatform/app-shell` 的 `nimi-shell.js` 口径一致）：
- * - Hosted Web 优先采用跨瞬断保持不变的 `eventViewKey` / `shell.snapshot.webView.viewKey`（如 `web-1-1`）；
- * - 仅在无 `webView`（如 managed-web 桌面载体）时回退到单次连接的 `scope.viewKey`（如 `connection-1`）。
- */
-export function resolveStableNimiViewKey(
-  scope: NimiAppScope | null,
-  shellOverride?: NimiShellElement | null,
-  eventViewKey?: string | null,
-): string | null {
-  const shell = shellOverride ?? activeBridgeShell ?? (typeof document !== 'undefined' ? getNimiShell() : null)
-  return eventViewKey ?? shell?.snapshot.webView?.viewKey ?? scope?.viewKey ?? null
+export function resolveStableNimiViewKey(scope: NimiAppScope): string {
+  const shell = activeBridgeShell ?? (typeof document !== 'undefined' ? getNimiShell() : null)
+  if (!shell) return scope.viewKey
+  const { view, revoked } = shell.snapshot
+  if (revoked || view?.scope !== scope) throw new DOMException('Nimi session changed', 'AbortError')
+  return view.viewKey
 }
 
 function readShellSlots(shell: NimiShellElement): Readonly<Record<string, NimiShellSlotState>> {
@@ -176,23 +170,9 @@ function readShellSlots(shell: NimiShellElement): Readonly<Record<string, NimiSh
   return map
 }
 
-const REVOCATION_REASON_CODES = new Set([
-  'RUNTIME_CLIENT_SOURCE_PAUSED',
-  'RUNTIME_CLIENT_NOT_ADMITTED',
-  'SOURCE_NOT_ALLOWED',
-  'RUNTIME_CLIENT_CONTEXT_INVALID',
-  'PRIMARY_RUNTIME_BINDING_CHANGED',
-  'RUNTIME_CLIENT_SOURCE_CHANGED',
-])
-
-function isRevocationIssueCode(reasonCode: string | undefined): boolean {
-  return Boolean(reasonCode && REVOCATION_REASON_CODES.has(reasonCode))
-}
-
 function isExplicitSignedOutSnapshot(sessionSnap: NimiAppSessionSnapshot): boolean {
   return (
     sessionSnap.identity.status === 'signed-out'
-    && !sessionSnap.pendingRevocation
     && sessionSnap.runtime.status === 'disconnected'
     && sessionSnap.runtime.reason === 'signed-out'
   )
@@ -202,13 +182,8 @@ function deriveModeFromSnapshot(
   sessionSnap: NimiAppSessionSnapshot,
   scope: NimiAppScope | null,
   hasDirty: boolean,
-  revokedLocked: boolean,
 ): NimiConnectionMode {
-  if (isExplicitSignedOutSnapshot(sessionSnap)) return 'guest'
-  if (sessionSnap.pendingRevocation || revokedLocked || isRevocationIssueCode(sessionSnap.issue?.reasonCode)) {
-    return 'revoked'
-  }
-  if (scope && sessionSnap.runtime.status === 'connected') return 'connected'
+  if (scope) return 'connected'
   if (sessionSnap.runtime.status === 'connecting' || sessionSnap.runtime.status === 'recovering') {
     return 'connecting'
   }
@@ -224,8 +199,8 @@ export function getPassiveNimiScope(): NimiAppScope | null {
   if (snapshot.scope && !snapshot.scope.signal.aborted) return snapshot.scope
   if (typeof document === 'undefined') return null
   const shell = getNimiShell()
-  if (!shell?.scope || shell.scope.signal.aborted) return null
-  return shell.scope
+  const scope = shell?.snapshot.view?.scope
+  return scope && !scope.signal.aborted ? scope : null
 }
 
 /**
@@ -303,30 +278,48 @@ export function attachNimiShellBridge(
   let lastNotifiedScope: NimiAppScope | null = null
   let lastNotifiedViewKey: string | null = null
   let lastIdentityViewKey: string | null = null
-  let lastIdentityStatus: NimiAppSessionSnapshot['identity']['status'] | null = null
   let retainedDisconnected = false
-  let revokedLocked = false
+  let revoked = false
+
+  const revoke = (reasonCode?: string) => {
+    if (revoked) return
+    revoked = true
+    lastNotifiedScope = null
+    lastNotifiedViewKey = null
+    lastIdentityViewKey = null
+    retainedDisconnected = false
+    patchNimiRuntimeState({
+      scope: null,
+      viewKey: null,
+      pcDisplayName: '',
+      userDisplayName: '',
+      slots: {},
+      connectionMode: 'revoked',
+      pendingGuestImport: null,
+    })
+    void handlers.onScopeRevoked(reasonCode)
+  }
 
   const syncFromShell = (shell: NimiShellElement) => {
     if (disposed) return
     const sess = shell.snapshot
-    const scope = shell.scope && !shell.scope.signal.aborted ? shell.scope : null
+    if (sess.revoked) {
+      revoke(sess.issue?.reasonCode)
+      return
+    }
+    revoked = false
+    const scope = sess.view?.scope && !sess.view.scope.signal.aborted ? sess.view.scope : null
     const explicitSignedOut = isExplicitSignedOutSnapshot(sess)
     const manualDisconnect =
       sess.runtime.status === 'disconnected' && sess.runtime.reason === 'manual-disconnect'
-    const snapshotRevoked =
-      !explicitSignedOut
-      && (sess.pendingRevocation || isRevocationIssueCode(sess.issue?.reasonCode))
-
     if (explicitSignedOut) {
       const hadActive = lastNotifiedScope !== null || lastNotifiedViewKey !== null
-      const wasRevoked = revokedLocked || snapshot.connectionMode === 'revoked'
-      revokedLocked = false
+      const wasRevoked = snapshot.connectionMode === 'revoked'
+      revoked = false
       retainedDisconnected = false
       lastNotifiedScope = null
       lastNotifiedViewKey = null
       lastIdentityViewKey = null
-      lastIdentityStatus = 'signed-out'
       if (hadActive || wasRevoked) {
         void handlers.onScopeDisconnected({ manual: true, retained: false })
       }
@@ -348,28 +341,7 @@ export function attachNimiShellBridge(
       lastIdentityViewKey !== null
       && identityViewKey !== null
       && identityViewKey !== lastIdentityViewKey
-    const signedInWithoutRevocation =
-      sess.identity.status === 'signed-in'
-      && !sess.pendingRevocation
-      && !isRevocationIssueCode(sess.issue?.reasonCode)
-    const transitionedToSignedIn =
-      signedInWithoutRevocation
-      && (lastIdentityStatus !== 'signed-in' || identitySwitched)
-
-    if (snapshotRevoked) {
-      revokedLocked = true
-    } else if (
-      scope
-      || manualDisconnect
-      || transitionedToSignedIn
-      || (signedInWithoutRevocation
-        && (sess.runtime.status === 'connecting' || sess.runtime.status === 'recovering'))
-    ) {
-      revokedLocked = false
-    }
-
-    // 与 nimi-shell.js 保持同一优先级：先取跨瞬断稳定的 webView.viewKey，再在桌面无 webView 时回退 scope.viewKey。
-    const activeOrRetainedViewKey = sess.webView?.viewKey ?? scope?.viewKey ?? null
+    const activeOrRetainedViewKey = sess.view?.viewKey ?? null
     const viewKeySwitched =
       lastNotifiedViewKey !== null
       && activeOrRetainedViewKey !== null
@@ -387,26 +359,25 @@ export function attachNimiShellBridge(
       void handlers.onScopeDisconnected({ manual: true, retained: false })
     }
 
-    lastIdentityStatus = sess.identity.status
     lastIdentityViewKey = identityViewKey
 
     const pcDisplayName = sess.runtime.displayName ?? ''
     const userDisplayName = sess.identity.status === 'signed-in' ? (sess.identity.user?.displayName ?? '') : ''
     const slots = readShellSlots(shell)
-    const connectionMode = deriveModeFromSnapshot(sess, scope, snapshot.uncommittedDraft, revokedLocked)
+    const connectionMode = deriveModeFromSnapshot(sess, scope, snapshot.uncommittedDraft)
     patchNimiRuntimeState({
       active: true,
       connectionMode,
-      viewKey: revokedLocked ? null : activeOrRetainedViewKey,
-      pcDisplayName: revokedLocked ? '' : pcDisplayName,
-      userDisplayName: revokedLocked ? '' : userDisplayName,
+      viewKey: activeOrRetainedViewKey,
+      pcDisplayName,
+      userDisplayName,
       scope,
       slots,
     })
-    const stableViewKey = activeOrRetainedViewKey ?? scope?.viewKey ?? null
+    const stableViewKey = activeOrRetainedViewKey
     if (scope && stableViewKey && (scope !== lastNotifiedScope || stableViewKey !== lastNotifiedViewKey)) {
       retainedDisconnected = false
-      revokedLocked = false
+      revoked = false
       lastNotifiedScope = scope
       lastNotifiedViewKey = stableViewKey
       void handlers.onScopeConnected(scope, stableViewKey)
@@ -431,17 +402,18 @@ export function attachNimiShellBridge(
   ) => {
     if (disposed) return
     const nextScope = ev.detail.scope && !ev.detail.scope.signal.aborted ? ev.detail.scope : null
-    // 优先使用 nimi:scope-change 提供的稳定逻辑 viewKey（Hosted Web 为 web-*-*），仅在缺省时回退 webView / scope.viewKey。
-    const nextViewKey = resolveStableNimiViewKey(nextScope, attachedShell, ev.detail.viewKey)
-    const reason = ev.detail.reason
+    const { viewKey: nextViewKey, reason } = ev.detail
+    if (attachedShell?.snapshot.revoked || reason === 'revoked') {
+      revoke(attachedShell?.snapshot.issue?.reasonCode)
+      return
+    }
 
-    if (nextScope) {
-      const stableViewKey = nextViewKey || nextScope.viewKey
+    if (nextScope && nextViewKey) {
+      const stableViewKey = nextViewKey
       retainedDisconnected = false
-      revokedLocked = false
+      revoked = false
       if (attachedShell) {
         const sess = attachedShell.snapshot
-        lastIdentityStatus = sess.identity.status
         lastIdentityViewKey = sess.identity.status === 'signed-in' ? sess.identity.viewKey : null
         patchNimiRuntimeState({
           scope: nextScope,
@@ -458,38 +430,14 @@ export function attachNimiShellBridge(
       return
     }
 
-    if (reason === 'revoked') {
-      const hadActive = lastNotifiedScope !== null || lastNotifiedViewKey !== null
-      revokedLocked = true
-      retainedDisconnected = false
-      lastNotifiedScope = null
-      lastNotifiedViewKey = null
-      lastIdentityViewKey = null
-      lastIdentityStatus = attachedShell?.snapshot.identity.status ?? 'signed-out'
-      patchNimiRuntimeState({
-        scope: null,
-        viewKey: null,
-        pcDisplayName: '',
-        userDisplayName: '',
-        slots: attachedShell ? readShellSlots(attachedShell) : {},
-        connectionMode: 'revoked',
-        pendingGuestImport: null,
-      })
-      if (hadActive) {
-        void handlers.onScopeRevoked(attachedShell?.snapshot.issue?.reasonCode)
-      }
-      return
-    }
-
     if (reason === 'signed-out') {
       const hadActive = lastNotifiedScope !== null || lastNotifiedViewKey !== null
-      const wasRevoked = revokedLocked || snapshot.connectionMode === 'revoked'
-      revokedLocked = false
+      const wasRevoked = snapshot.connectionMode === 'revoked'
+      revoked = false
       retainedDisconnected = false
       lastNotifiedScope = null
       lastNotifiedViewKey = null
       lastIdentityViewKey = null
-      lastIdentityStatus = 'signed-out'
       if (hadActive || wasRevoked) {
         void handlers.onScopeDisconnected({ manual: true, retained: false })
       }
@@ -507,7 +455,7 @@ export function attachNimiShellBridge(
 
     if (reason === 'manual-disconnect') {
       const hadActive = lastNotifiedScope !== null || lastNotifiedViewKey !== null
-      revokedLocked = false
+      revoked = false
       retainedDisconnected = false
       lastNotifiedScope = null
       lastNotifiedViewKey = null
@@ -533,14 +481,12 @@ export function attachNimiShellBridge(
       && (explicitRetained !== undefined
         ? explicitRetained
         : Boolean(
-            (nextViewKey && attachedShell?.snapshot.webView?.viewKey === nextViewKey)
+            (nextViewKey && attachedShell?.snapshot.view?.viewKey === nextViewKey)
             || (retainedDisconnected && Boolean(nextViewKey)),
           ))
 
     if (isTransientRetained) {
-      // Transient Web disconnect retains webView & uncommitted drafts for the SAME viewKey;
-      // NEVER downgrade into a full sign-out purge (`retained: false`).
-      if (attachedShell) {
+        if (attachedShell) {
         patchNimiRuntimeState({
           scope: null,
           viewKey: nextViewKey,
@@ -568,13 +514,13 @@ export function attachNimiShellBridge(
         scope: null,
         viewKey: null,
         slots: readShellSlots(attachedShell),
-        connectionMode: revokedLocked ? 'revoked' : 'guest',
+        connectionMode: revoked ? 'revoked' : 'guest',
       })
     }
   }
 
   const onSlotChange = (ev: CustomEvent<{ readonly slotId: string; readonly slot: NimiShellSlotState }>) => {
-    if (disposed) return
+    if (disposed || revoked) return
     patchNimiRuntimeState({
       slots: { ...snapshot.slots, [ev.detail.slotId]: ev.detail.slot },
     })
@@ -582,14 +528,18 @@ export function attachNimiShellBridge(
 
   const onDisconnected = (ev: CustomEvent<{ readonly manual: boolean; readonly retained: boolean }>) => {
     if (disposed) return
+    if (attachedShell?.snapshot.revoked) {
+      revoke(attachedShell.snapshot.issue?.reasonCode)
+      return
+    }
     const hadActive = lastNotifiedScope !== null || lastNotifiedViewKey !== null
-    const wasRevoked = revokedLocked || snapshot.connectionMode === 'revoked'
+    const wasRevoked = snapshot.connectionMode === 'revoked'
     const prevMode = snapshot.connectionMode
     lastNotifiedScope = null
     retainedDisconnected = ev.detail.retained
     if (!ev.detail.retained) {
       lastNotifiedViewKey = null
-      revokedLocked = false
+      revoked = false
     }
     patchNimiRuntimeState({
       scope: null,
@@ -602,23 +552,7 @@ export function attachNimiShellBridge(
   }
 
   const onRevoked = (ev: CustomEvent<{ readonly reasonCode?: string }>) => {
-    if (disposed) return
-    lastNotifiedScope = null
-    lastNotifiedViewKey = null
-    lastIdentityViewKey = null
-    lastIdentityStatus = attachedShell?.snapshot.identity.status ?? 'signed-out'
-    retainedDisconnected = false
-    revokedLocked = true
-    patchNimiRuntimeState({
-      scope: null,
-      viewKey: null,
-      pcDisplayName: '',
-      userDisplayName: '',
-      slots: {},
-      connectionMode: 'revoked',
-      pendingGuestImport: null,
-    })
-    void handlers.onScopeRevoked(ev.detail.reasonCode)
+    if (!disposed) revoke(ev.detail.reasonCode)
   }
 
   const bindShell = (shell: NimiShellElement) => {
