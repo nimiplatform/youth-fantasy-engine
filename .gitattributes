@@ -48,3 +48,4 @@ server/ops/systemd/*    text eol=lf
 *.zip       binary
 *.tgz       binary
 *.bundle    binary
+LICENSE -text
