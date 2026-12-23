@@ -16,10 +16,10 @@ remote_access:
 locales:
   en:
     display_name: Youth Fantasy Engine
-    summary: Long-form fiction workbench linking worldbuilding, characters, outlines, foreshadowing, and chapter drafting with Nimi AI and managed storage.
+    summary: Keep character cards and chapter drafts side by side. Check a first appearance while writing, save a scene and export the chapter as text.
   zh:
     display_name: 青春幻想引擎
-    summary: 把世界观、角色、大纲、伏笔与正文串成一条线的长篇小说创作工作台，支持浏览器草稿体验与 Nimi PC 托管书库及 AI 协助。
+    summary: 一边写长篇，一边查看角色卡和人物初次登场的章节。改完一段正文后，可以单独导出这一章的文本。
 ai_slots:
   - slot_id: writing
     capability_contract: text.generate
@@ -53,10 +53,77 @@ local_development:
     local_port: 4680
 metadata:
   release_notes: NIMI_RELEASE_NOTES.md
-  icon: build/icon.png
+  icon: storefront/icon.png
   author: Youth Fantasy Engine Contributors
   homepage_url: https://github.com/tgxy2026/youth-fantasy-engine
   support_url: https://github.com/tgxy2026/youth-fantasy-engine/issues
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: creative-studio
+    tag_ids:
+      - creativity
+      - text
+      - editing
+      - notes
+    brand:
+      accent_color: "#CA9341"
+      surface_tone: dark
+    locales:
+      en:
+        tagline: Look up a character without leaving the chapter.
+        highlights:
+          - id: export
+            title: Take a chapter with you
+            description: Save a change in the chapter editor, then export just that chapter to read the new passage outside the workbench.
+            showcase_id: export
+      zh:
+        tagline: 写到谁，就在正文旁翻看谁的角色卡。
+        highlights:
+          - id: export
+            title: 单独导出一章
+            description: 保存正文后，可以只导出当前章节，离开工作台也能单独阅读刚修改的段落。
+            showcase_id: export
+    media:
+      capsule_wide:
+        default: storefront/capsule.png
+        alt:
+          en: Youth Fantasy Engine in Chinese and English above a golden river and moonlit peaks.
+          zh: 青春幻想引擎的中英文字标与月下群峰、金色河流。
+      hero_banner:
+        default: storefront/capsule.png
+        alt:
+          en: Youth Fantasy Engine in Chinese and English above a golden river and moonlit peaks.
+          zh: 青春幻想引擎的中英文字标与月下群峰、金色河流。
+      showcase:
+        - id: cast
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: storefront/cast.png
+          title:
+            en: Check a first appearance
+            zh: 查找首次出场
+          caption:
+            en: In the Chinese sample novel, open Chen Yuan’s card to check where the character first appears.
+            zh: 在中文示例小说中展开陈渊的角色卡，查找首次出场的章节。
+          alt:
+            en: Chen Yuan’s expanded character card beside the chapter list and Chinese manuscript.
+            zh: 章节目录和中文正文之间展开了陈渊的角色卡。
+        - id: export
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: storefront/export.png
+          title:
+            en: Take a chapter with you
+            zh: 单独导出一章
+          caption:
+            en: After adding a line to the sample, choose the current chapter from the export menu.
+            zh: 给示例章节添上一句后，在导出菜单中选择只导出本章。
+          alt:
+            en: An export menu is open above the chapter editor, with a current-chapter option.
+            zh: 章节编辑器上方打开导出菜单，其中有仅导出本章的选项。
 safety_profile:
   intended_audience: teen
   content_descriptors: [violence, self-harm, drugs-alcohol, gambling, frightening-content, strong-language]
