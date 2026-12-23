@@ -22,8 +22,8 @@ import { useRevisionRead } from './useRevisionRead'
 import {
   listCheckReportViews, reportSourceLabel, summarizeReportViews, type CheckReportView,
 } from '@/lib/revision/checkReports'
-import { getCurrentProjectId } from '@/lib/db/core'
-import { getChapter } from '@/lib/db'
+import { getCurrentProjectId } from '@/lib/db/core'
+import { getChapter } from '@/lib/db'
 import { hashOf } from '@/lib/semantic/chunk'
 import { copyText, showToast } from '@/components/dialogs/dialogs'
 import {
@@ -75,8 +75,8 @@ function ReportWorkspace({ onClose }: { onClose: () => void }) {
   /** 3.6.0 · D：「忽略并说明」记录（本机偏好，键 = reportId::index） */
   const [ignores, setIgnores] = useState<Map<string, ReviewIgnoreRecord>>(new Map())
   const [ignoreEditing, setIgnoreEditing] = useState<string | null>(null)
-  const [ignoreDraft, setIgnoreDraft] = useState('')
-  /** 3.7.0 · W2：落档后正文又改过的报告（只提示，不改报告内容） */
+  const [ignoreDraft, setIgnoreDraft] = useState('')
+  /** 3.7.0 · W2：落档后正文又改过的报告（只提示，不改报告内容） */
   const [staleReports, setStaleReports] = useState<Set<string>>(new Set())
 
   useEffect(() => { void load() }, [load])
