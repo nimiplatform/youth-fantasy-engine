@@ -16,4 +16,4 @@ This is a personal writing workspace. Stories may include violence, self-harm, s
 
 ## Help
 
-[Report an issue](https://github.com/tgxy2026/youth-fantasy-engine/issues) · [Upstream project](https://github.com/tgxy2026/youth-fantasy-engine)
+[Report an issue](https://github.com/nimiplatform/nimi/issues) · [Upstream project](https://github.com/tgxy2026/youth-fantasy-engine)

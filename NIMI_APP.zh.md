@@ -16,4 +16,4 @@
 
 ## 获取帮助
 
-[反馈问题](https://github.com/tgxy2026/youth-fantasy-engine/issues) · [上游项目](https://github.com/tgxy2026/youth-fantasy-engine)
+[反馈问题](https://github.com/nimiplatform/nimi/issues) · [上游项目](https://github.com/tgxy2026/youth-fantasy-engine)

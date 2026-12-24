@@ -12,7 +12,7 @@
   },
   "homepage": "https://youth-fantasy-engine.online",
   "bugs": {
-    "url": "https://github.com/tgxy2026/youth-fantasy-engine/issues"
+    "url": "https://github.com/nimiplatform/nimi/issues"
   },
   "engines": {
     "node": ">=20.19.0"

@@ -56,7 +56,7 @@ metadata:
   icon: storefront/icon.png
   author: Youth Fantasy Engine Contributors
   homepage_url: https://github.com/tgxy2026/youth-fantasy-engine
-  support_url: https://github.com/tgxy2026/youth-fantasy-engine/issues
+  support_url: https://github.com/nimiplatform/nimi/issues
   storefront:
     schema_version: 2
     default_locale: en

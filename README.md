@@ -1,3 +1,9 @@
+> **Nimi 独立适配版** · 原项目 [tgxy2026/youth-fantasy-engine](https://github.com/tgxy2026/youth-fantasy-engine)
+>
+> 本分支由 Nimi 维护，并非原项目官方发行，也不代表原项目方背书。[向 Nimi 反馈本版问题](https://github.com/nimiplatform/nimi/issues)。
+>
+> 欢迎原项目方接续维护。即使许可允许继续使用，我们也会按原项目方的意愿撤下适配版。[开源适配原则](https://github.com/nimiplatform/nimi/blob/main/OPEN_SOURCE_ADAPTATIONS.zh-CN.md) · [ecosystem@nimi.ai](mailto:ecosystem@nimi.ai)
+
 <div align="center">
 
 <img src="docs/screenshots/cover.png" alt="青春幻想引擎" width="100%" />
@@ -451,6 +457,8 @@ youth-fantasy-engine/
 ---
 
 ## 反馈与交流
+
+Nimi 适配版请[向 Nimi 反馈](https://github.com/nimiplatform/nimi/issues)。以下渠道供原版使用。
 
 - **Bug / 功能建议**：优先在 [GitHub Issues](https://github.com/tgxy2026/youth-fantasy-engine/issues) 或 [Gitee Issues](https://gitee.com/tgxy2026/youth-fantasy-engine/issues) 提交，两边都会看；
 - **使用交流**：QQ 交流群 `1106815480`（软件「关于」页也有入口），作者 QQ `1822304733`；
